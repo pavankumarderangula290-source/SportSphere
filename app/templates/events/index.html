@@ -1,19 +1,19 @@
 {% extends "base.html" %}
-{% block title %}Live Sports Events — SportSphere{% endblock %}
+{% block title %}Official Sports Events — SportSphere{% endblock %}
 
 {% block content %}
 <section class="hero">
   <div>
-    <div class="cloud-pill">⚡ Cloud-Native Ticketing · Atomic DynamoDB Inventory · Instant SNS Alerts</div>
-    <h1>Book Stadium Passes in Real Time</h1>
+    <div class="cloud-pill">OFFICIAL TICKETING PORTAL · REAL-TIME INVENTORY SYNC</div>
+    <h1>Live Sports Events &amp; Official Passes</h1>
     <p>
-      Discover premier Football, Basketball, Cricket, Tennis, Athletics, and Esports events.
-      Zero-oversell seat reservations backed by AWS DynamoDB conditional writes and Amazon SNS notifications.
+      Browse sanctioned Football, Basketball, Cricket, Tennis, Athletics, and Esports fixtures.
+      Every reservation executes an atomic seat lock with instant notification dispatch.
     </p>
   </div>
-  <div class="kpi-card" style="min-width: 220px;">
+  <div class="kpi-card" style="min-width: 230px;">
     <div class="kpi-label">Live Seats Available</div>
-    <div class="kpi-value" style="color: var(--accent);">{{ "{:,}".format(total_seats_avail) }}</div>
+    <div class="kpi-value" id="totalLiveSeats" style="color: var(--accent);">{{ "{:,}".format(total_seats_avail) }}</div>
     <div class="kpi-sub">{{ events|length }} active event(s) matching filter</div>
   </div>
 </section>
@@ -34,30 +34,30 @@
 </div>
 
 {% if events %}
-  <div class="grid grid-3">
+  <div class="grid grid-3" id="eventsGrid" data-sport="{{ selected_sport }}" data-query="{{ search_query }}">
     {% for ev in events %}
       {% set sold_pct = ((ev.total_capacity - ev.available_tickets) / ev.total_capacity * 100) if ev.total_capacity else 0 %}
       <article class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
           <span class="badge badge-sport">{{ ev.sport }}</span>
-          <span style="font-size:0.8rem; color:var(--muted);">{{ ev.event_id }}</span>
+          <span style="font-size:0.8rem; color:var(--muted); font-weight:600;">{{ ev.event_id }}</span>
         </div>
 
         <h2 style="font-size:1.15rem; line-height:1.3;">{{ ev.title }}</h2>
         <p style="font-size:0.88rem; color:var(--muted); flex:1;">{{ ev.description }}</p>
 
-        <div style="font-size:0.86rem; color:var(--text);">
-          <div>📍 {{ ev.venue }} · {{ ev.city }}</div>
-          <div>🗓️ {{ ev.event_date }} UTC</div>
+        <div style="font-size:0.86rem; color:#000000;">
+          <div><strong>Venue:</strong> {{ ev.venue }} · {{ ev.city }}</div>
+          <div><strong>Kickoff:</strong> {{ ev.event_date }} UTC</div>
         </div>
 
         <div>
-          <div style="display:flex; justify-content:space-between; font-size:0.8rem; color:var(--muted); margin-bottom:0.35rem;">
-            <span>{{ ev.available_tickets }} / {{ ev.total_capacity }} seats left</span>
-            <span>From ${{ "%.0f"|format(ev.tiers.Standard.price) }}</span>
+          <div style="display:flex; justify-content:space-between; font-size:0.82rem; color:var(--muted); margin-bottom:0.35rem;">
+            <span id="seats-{{ ev.event_id }}" style="font-weight:600; color:#000000;">{{ ev.available_tickets }} / {{ ev.total_capacity }} seats left</span>
+            <span>From <strong>${{ "%.0f"|format(ev.tiers.Standard.price) }}</strong></span>
           </div>
           <div class="progress">
-            <div class="progress-fill" style="width: {{ sold_pct|round(1) }}%;"></div>
+            <div class="progress-fill" id="bar-{{ ev.event_id }}" style="width: {{ sold_pct|round(1) }}%;"></div>
           </div>
         </div>
 

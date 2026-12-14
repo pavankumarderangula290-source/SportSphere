@@ -16,8 +16,17 @@ class BaseConfig:
     SESSION_COOKIE_SAMESITE = "Lax"
     PERMANENT_SESSION_LIFETIME = timedelta(hours=8)
 
-    # Backend mode: "local" (SQLite-backed DynamoDB/SNS emulator) or "aws" (Boto3)
-    STORAGE_BACKEND = os.environ.get("STORAGE_BACKEND", "local").lower()
+    # Database URL (Render PostgreSQL connection string)
+    _raw_db_url = os.environ.get("DATABASE_URL", "")
+    if _raw_db_url.startswith("postgres://"):
+        _raw_db_url = _raw_db_url.replace("postgres://", "postgresql://", 1)
+    DATABASE_URL = _raw_db_url
+
+    # Backend mode: "local" (SQLite), "postgres" (Render PostgreSQL), or "aws" (Boto3 DynamoDB + SNS)
+    STORAGE_BACKEND = (
+        os.environ.get("STORAGE_BACKEND")
+        or ("postgres" if _raw_db_url else "local")
+    ).lower()
 
     # AWS Settings
     AWS_REGION = os.environ.get("AWS_REGION", "us-east-1")
@@ -45,11 +54,14 @@ class DevelopmentConfig(BaseConfig):
 
 
 class ProductionConfig(BaseConfig):
-    """Production configuration for AWS EC2 behind Nginx + Gunicorn."""
+    """Production configuration for Render (PostgreSQL) or AWS EC2 (DynamoDB + SNS)."""
 
     DEBUG = False
     SESSION_COOKIE_SECURE = os.environ.get("SESSION_COOKIE_SECURE", "false").lower() == "true"
-    STORAGE_BACKEND = os.environ.get("STORAGE_BACKEND", "aws").lower()
+    STORAGE_BACKEND = (
+        os.environ.get("STORAGE_BACKEND")
+        or ("postgres" if BaseConfig.DATABASE_URL else "aws")
+    ).lower()
 
 
 class TestingConfig(BaseConfig):

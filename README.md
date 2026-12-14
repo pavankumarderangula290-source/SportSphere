@@ -49,6 +49,19 @@ python scripts/security_audit.py
 
 ---
 
+## One-Click Deployment on Render (with Render PostgreSQL)
+
+SportSphere includes a ready-to-deploy [`render.yaml`](render.yaml) Blueprint that provisions:
+1. A managed **Render PostgreSQL** database (`sportsphere-db`) with ACID row-level locking (`SELECT ... FOR UPDATE`) via `PostgresCloudBackend`.
+2. The **SportSphere Web Service** (`sportsphere-web`) running on Gunicorn with `/api/health` checks and `DATABASE_URL` automatically wired.
+
+To deploy live on Render:
+1. Go to [Render Dashboard](https://dashboard.render.com) → **New +** → **Blueprint** (or **Web Service**).
+2. Connect your GitHub repository: `pavankumarderangula290-source/SportSphere`.
+3. Render automatically reads `render.yaml`, creates `sportsphere-db` and `sportsphere-web`, seeds the demo data, and publishes your live HTTPS URL!
+
+---
+
 ## Production Deployment on AWS EC2 (Objective 6)
 
 1. **Provision Infrastructure (Option A — CloudFormation)**:

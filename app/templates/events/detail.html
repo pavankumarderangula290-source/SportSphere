@@ -6,23 +6,23 @@
   <a href="{{ url_for('events.index') }}">← Back to Events</a>
 </div>
 
-<div class="grid grid-2">
+<div class="grid grid-2" id="eventDetailRoot" data-event-id="{{ event.event_id }}">
   <section class="card">
     <div style="display:flex; justify-content:space-between; align-items:center;">
       <span class="badge badge-sport">{{ event.sport }}</span>
       <span class="badge {% if event.status == 'published' %}badge-success{% else %}badge-warning{% endif %}">{{ event.status }}</span>
     </div>
-    <h1 style="font-size:1.7rem;">{{ event.title }}</h1>
+    <h1 style="font-size:1.65rem;">{{ event.title }}</h1>
     <p style="color:var(--muted);">{{ event.description }}</p>
 
-    <div class="kpi-card">
+    <div class="kpi-card" style="background:var(--bg-muted);">
       <div><strong>Venue:</strong> {{ event.venue }}, {{ event.city }}</div>
       <div><strong>Date &amp; Time:</strong> {{ event.event_date }} UTC</div>
       <div><strong>Organizer:</strong> {{ event.organizer_name }}</div>
-      <div><strong>Remaining Total Seats:</strong> {{ event.available_tickets }} / {{ event.total_capacity }}</div>
+      <div><strong>Remaining Total Seats:</strong> <span id="detailRemainingTotal">{{ event.available_tickets }} / {{ event.total_capacity }}</span></div>
     </div>
 
-    <h3 style="margin-top:0.5rem;">Live Tier Availability</h3>
+    <h3 style="margin-top:0.4rem;">Live Tier Availability</h3>
     <div class="table-wrap">
       <table>
         <thead>
@@ -39,7 +39,7 @@
             <tr>
               <td><strong>{{ tier_name }}</strong></td>
               <td>${{ "%.2f"|format(t.price) }}</td>
-              <td>{{ t.available }}</td>
+              <td id="tier-avail-{{ tier_name }}"><strong>{{ t.available }}</strong></td>
               <td>{{ t.capacity }}</td>
             </tr>
           {% endfor %}
@@ -49,9 +49,9 @@
   </section>
 
   <section class="card">
-    <h2>Book Digital Passes</h2>
+    <h2>Official Seat Reservation</h2>
     <p style="font-size:0.9rem; color:var(--muted);">
-      Bookings execute an atomic inventory check in DynamoDB to prevent overselling and dispatch an instant Amazon SNS pass confirmation.
+      Atomic reservation locks your seats immediately with zero overselling and sends an instant confirmation notice.
     </p>
 
     {% if current_user %}
@@ -62,7 +62,7 @@
             <select id="tier" name="tier" required>
               {% for tier_name in ["VIP", "Premium", "Standard"] %}
                 {% set t = event.tiers[tier_name] %}
-                <option value="{{ tier_name }}" {% if t.available == 0 %}disabled{% endif %}>
+                <option value="{{ tier_name }}" data-price="{{ t.price }}" {% if t.available == 0 %}disabled{% endif %}>
                   {{ tier_name }} — ${{ "%.2f"|format(t.price) }} ({{ t.available }} left)
                 </option>
               {% endfor %}
@@ -72,6 +72,11 @@
           <div class="form-group">
             <label for="quantity">Ticket Quantity (1–10)</label>
             <input type="number" id="quantity" name="quantity" min="1" max="10" value="1" required>
+          </div>
+
+          <div class="kpi-card" style="background:var(--bg-muted); margin-bottom:1rem; display:flex; justify-content:space-between; align-items:center;">
+            <span style="font-weight:700;">Estimated Order Total</span>
+            <span id="liveOrderTotal" style="font-size:1.35rem; font-weight:800; color:var(--accent);">$0.00</span>
           </div>
 
           <button type="submit" class="btn btn-success" style="width:100%;">

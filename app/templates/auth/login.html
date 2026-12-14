@@ -27,18 +27,35 @@
     <p style="color:var(--muted); font-size:0.88rem;">
       Use these pre-seeded stakeholder accounts to explore SportSphere's role-based interfaces:
     </p>
-    <div class="kpi-card">
-      <div class="kpi-label">Attendee</div>
-      <div><code>attendee@sportsphere.cloud</code> / <code>Attendee@123</code></div>
+    <div class="kpi-card" style="background:var(--bg-muted); display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
+      <div>
+        <div class="kpi-label">Attendee</div>
+        <div><code>attendee@sportsphere.cloud</code> / <code>Attendee@123</code></div>
+      </div>
+      <button type="button" class="btn btn-outline btn-sm" onclick="fillDemoLogin('attendee@sportsphere.cloud','Attendee@123')">Use</button>
     </div>
-    <div class="kpi-card">
-      <div class="kpi-label">Organizer</div>
-      <div><code>organizer@sportsphere.cloud</code> / <code>Organizer@123</code></div>
+    <div class="kpi-card" style="background:var(--bg-muted); display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
+      <div>
+        <div class="kpi-label">Organizer</div>
+        <div><code>organizer@sportsphere.cloud</code> / <code>Organizer@123</code></div>
+      </div>
+      <button type="button" class="btn btn-outline btn-sm" onclick="fillDemoLogin('organizer@sportsphere.cloud','Organizer@123')">Use</button>
     </div>
-    <div class="kpi-card">
-      <div class="kpi-label">Administrator</div>
-      <div><code>admin@sportsphere.cloud</code> / <code>Admin@123</code></div>
+    <div class="kpi-card" style="background:var(--bg-muted); display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
+      <div>
+        <div class="kpi-label">Administrator</div>
+        <div><code>admin@sportsphere.cloud</code> / <code>Admin@123</code></div>
+      </div>
+      <button type="button" class="btn btn-outline btn-sm" onclick="fillDemoLogin('admin@sportsphere.cloud','Admin@123')">Use</button>
     </div>
   </section>
 </div>
+{% endblock %}
+{% block scripts %}
+<script>
+function fillDemoLogin(email, pwd) {
+  document.getElementById('email').value = email;
+  document.getElementById('password').value = pwd;
+}
+</script>
 {% endblock %}

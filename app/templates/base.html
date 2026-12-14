@@ -3,10 +3,22 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{% block title %}SportSphere — Cloud Sports Event & Ticketing Platform{% endblock %}</title>
+  <title>{% block title %}SportSphere — Official Sports Event &amp; Ticketing Portal{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
+  <div class="top-strip">
+    <div class="container top-strip-inner">
+      <span>
+        <span class="live-dot"></span>
+        <strong>OFFICIAL PORTAL</strong> · Real-Time Cloud Ticketing &amp; Event Operations
+      </span>
+      <span id="liveSyncStatus">
+        Database: <strong>{{ storage_backend|upper }}</strong> · Region: {{ aws_region }} · Sync: <span id="syncClock">Live</span>
+      </span>
+    </div>
+  </div>
+
   <header class="navbar">
     <div class="container nav-inner">
       <a href="{{ url_for('events.index') }}" class="brand">
@@ -28,12 +40,12 @@
       </nav>
 
       <div class="nav-user">
-        <span class="badge badge-sport" title="Active storage/messaging engine">
-          AWS {{ storage_backend|upper }} · {{ aws_region }}
+        <span class="badge badge-sport" title="Active Database Backend">
+          DB: {{ storage_backend|upper }}
         </span>
         {% if current_user %}
-          <span style="font-size: 0.88rem; color: var(--muted);">
-            {{ current_user.name }} <strong style="color: var(--primary);">({{ current_user.role }})</strong>
+          <span style="font-size: 0.88rem; color: #000000;">
+            {{ current_user.name }} <strong style="color: var(--primary);">({{ current_user.role|upper }})</strong>
           </span>
           <form method="POST" action="{{ url_for('auth.logout') }}" style="display:inline;">
             <button type="submit" class="btn btn-outline btn-sm">Sign Out</button>
@@ -50,7 +62,7 @@
     <div class="container">
       {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
-          <div class="alerts">
+          <div class="alerts" id="flashAlerts">
             {% for category, message in messages %}
               <div class="alert alert-{{ category }}">{{ message }}</div>
             {% endfor %}
@@ -64,9 +76,12 @@
 
   <footer>
     <div class="container" style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
-      <span>SportSphere Cloud Platform · Flask + Amazon DynamoDB + Amazon SNS + EC2</span>
-      <span>Health Endpoint: <a href="{{ url_for('api.health') }}">/api/health</a></span>
+      <span><strong>SportSphere Official Platform</strong> · Flask + Render PostgreSQL / AWS DynamoDB + SNS</span>
+      <span>System Status: <a href="{{ url_for('api.health') }}">/api/health</a></span>
     </div>
   </footer>
+
+  <script src="{{ url_for('static', filename='js/realtime.js') }}"></script>
+  {% block scripts %}{% endblock %}
 </body>
 </html>

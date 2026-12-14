@@ -155,6 +155,100 @@ class SportSphereTestCase(unittest.TestCase):
         self.assertGreaterEqual(iam_data["score"], 90)
         self.assertEqual(iam_data["status"], "compliant")
 
+    def test_realtime_ui_pages_and_white_theme(self):
+        # Public pages + static CSS/JS
+        home = self.client.get("/")
+        self.assertEqual(home.status_code, 200)
+        self.assertIn(b"realtime.js", home.data)
+        self.assertIn(b"totalLiveSeats", home.data)
+
+        css = self.client.get("/static/css/style.css")
+        self.assertEqual(css.status_code, 200)
+        self.assertIn(b"background-color: #ffffff", css.data)
+        self.assertIn(b"--text: #000000", css.data)
+        css.close()
+
+        detail = self.client.get("/events/EVT-UCL2026")
+        self.assertEqual(detail.status_code, 200)
+        self.assertIn(b"eventDetailRoot", detail.data)
+
+        # Authenticated pages
+        self._login("attendee@sportsphere.cloud", "Attendee@123")
+        tickets = self.client.get("/my-tickets")
+        self.assertEqual(tickets.status_code, 200)
+        self.assertIn(b"myTicketsRoot", tickets.data)
+
+        self.client.post("/logout")
+        self._login("admin@sportsphere.cloud", "Admin@123")
+        admin_page = self.client.get("/admin/")
+        self.assertEqual(admin_page.status_code, 200)
+        self.assertIn(b"adminRealtimeRoot", admin_page.data)
+
+    def test_postgres_backend_url_normalization_and_atomic_sql(self):
+        import json
+        import sys
+        import types
+        from unittest.mock import patch
+
+        from app.services.aws_client import PostgresCloudBackend
+
+        executed_sql = []
+        sample_event = {
+            "event_id": "EVT-PG1",
+            "organizer_id": "org-1",
+            "status": "published",
+            "total_capacity": 10,
+            "available_tickets": 10,
+            "tickets_sold": 0,
+            "revenue": 0.0,
+            "tiers": {"VIP": {"price": 100.0, "capacity": 10, "available": 10}},
+        }
+
+        class FakeCursor:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def execute(self, sql, params=None):
+                executed_sql.append((sql.strip(), params))
+
+            def fetchone(self):
+                last_sql = executed_sql[-1][0] if executed_sql else ""
+                if "FROM sportsphere_events" in last_sql and "FOR UPDATE" in last_sql:
+                    return (json.dumps(sample_event),)
+                return None
+
+        class FakeConn:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def cursor(self):
+                return FakeCursor()
+
+            def commit(self):
+                pass
+
+            def rollback(self):
+                pass
+
+        fake_psycopg2 = types.ModuleType("psycopg2")
+        fake_psycopg2.IntegrityError = RuntimeError
+        fake_psycopg2.connect = lambda dsn: FakeConn()
+        fake_extras = types.ModuleType("psycopg2.extras")
+
+        with patch.dict(sys.modules, {"psycopg2": fake_psycopg2, "psycopg2.extras": fake_extras}):
+            backend = PostgresCloudBackend("postgres://user:pass@dpg-123.oregon-postgres.render.com/sportsphere")
+            self.assertTrue(backend.database_url.startswith("postgresql://"))
+            updated = backend.reserve_tickets_atomically("EVT-PG1", 2, "VIP")
+            self.assertEqual(updated["available_tickets"], 8)
+            self.assertEqual(updated["tiers"]["VIP"]["available"], 8)
+            self.assertTrue(any("FOR UPDATE" in sql for sql, _ in executed_sql))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,10 +2,10 @@
 {% block title %}My Digital Tickets — SportSphere{% endblock %}
 
 {% block content %}
-<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem; margin-bottom:1.5rem;">
+<div id="myTicketsRoot" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem; margin-bottom:1.5rem;">
   <div>
-    <h1>My Digital Passes</h1>
-    <p style="color:var(--muted);">Present your pass code at the stadium gate for instant organizer check-in.</p>
+    <h1>My Official Digital Passes</h1>
+    <p style="color:var(--muted);">Gate check-in statuses sync automatically in real time.</p>
   </div>
   <a href="{{ url_for('events.index') }}" class="btn btn-primary">Browse More Events</a>
 </div>
@@ -17,28 +17,28 @@
         <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
           <span class="badge badge-sport">{{ b.sport }} · {{ b.tier }}</span>
           {% if b.checked_in %}
-            <span class="badge badge-success">Checked In</span>
+            <span id="ticket-status-{{ b.booking_id }}" class="badge badge-success">Checked In</span>
           {% elif b.status == 'confirmed' %}
-            <span class="badge badge-success">Confirmed</span>
+            <span id="ticket-status-{{ b.booking_id }}" class="badge badge-success">Confirmed</span>
           {% else %}
-            <span class="badge badge-danger">{{ b.status }}</span>
+            <span id="ticket-status-{{ b.booking_id }}" class="badge badge-danger">{{ b.status }}</span>
           {% endif %}
         </div>
 
         <h2 style="font-size:1.2rem;">{{ b.event_title }}</h2>
         <div style="font-size:0.88rem; color:var(--muted);">
-          <div>📍 {{ b.venue }} · {{ b.city }}</div>
-          <div>🗓️ {{ b.event_date }} UTC</div>
+          <div><strong>Venue:</strong> {{ b.venue }} · {{ b.city }}</div>
+          <div><strong>Kickoff:</strong> {{ b.event_date }} UTC</div>
         </div>
 
-        <div class="kpi-card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem;">
+        <div class="kpi-card" style="background:var(--bg-muted); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem;">
           <div>
-            <div class="kpi-label">Gate Pass Code</div>
+            <div class="kpi-label">Official Gate Pass Code</div>
             <div style="font-size:1.35rem; font-weight:800; letter-spacing:0.08em; color:var(--primary);">{{ b.booking_code }}</div>
           </div>
           <div style="text-align:right;">
             <div><strong>{{ b.quantity }} Ticket(s)</strong></div>
-            <div style="color:var(--accent); font-weight:700;">${{ "%.2f"|format(b.total_amount) }}</div>
+            <div style="color:var(--accent); font-weight:800;">${{ "%.2f"|format(b.total_amount) }}</div>
           </div>
         </div>
 

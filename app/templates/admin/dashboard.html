@@ -2,10 +2,10 @@
 {% block title %}Admin Command Center — SportSphere{% endblock %}
 
 {% block content %}
-<div style="margin-bottom:1.5rem;">
-  <h1>Administrator Cloud Command Center</h1>
+<div id="adminRealtimeRoot" style="margin-bottom:1.5rem;">
+  <h1>Administrator Operations &amp; Cloud Command Center</h1>
   <p style="color:var(--muted);">
-    Monitor EC2 runtime performance, DynamoDB latencies, IAM least-privilege compliance, Amazon SNS delivery logs, and stakeholder RBAC.
+    Live telemetry, database latencies, IAM least-privilege compliance, notification feed, and stakeholder RBAC.
   </p>
 </div>
 
@@ -17,20 +17,20 @@
   </div>
   <div class="kpi-card">
     <div class="kpi-label">HTTP Latency (p95)</div>
-    <div class="kpi-value" style="color:var(--primary);">{{ metrics.http.p95_ms }} ms</div>
-    <div class="kpi-sub">{{ metrics.http.total_requests }} reqs · {{ metrics.http.error_rate_pct }}% errors</div>
+    <div class="kpi-value" id="kpiHttpP95" style="color:var(--primary);">{{ metrics.http.p95_ms }} ms</div>
+    <div class="kpi-sub" id="kpiHttpReqs">{{ metrics.http.total_requests }} reqs · {{ metrics.http.error_rate_pct }}% errors</div>
   </div>
   <div class="kpi-card">
-    <div class="kpi-label">DynamoDB Latency (p95)</div>
-    <div class="kpi-value">{{ metrics.dynamodb.p95_ms }} ms</div>
-    <div class="kpi-sub">{{ metrics.dynamodb.read_ops }} R / {{ metrics.dynamodb.write_ops }} W / {{ metrics.dynamodb.conditional_conflicts }} conflicts</div>
+    <div class="kpi-label">Database Latency (p95)</div>
+    <div class="kpi-value" id="kpiDbP95">{{ metrics.dynamodb.p95_ms }} ms</div>
+    <div class="kpi-sub" id="kpiDbOps">{{ metrics.dynamodb.read_ops }} R / {{ metrics.dynamodb.write_ops }} W / {{ metrics.dynamodb.conditional_conflicts }} conflicts</div>
   </div>
   <div class="kpi-card">
     <div class="kpi-label">IAM Security Score</div>
     <div class="kpi-value" style="color:{% if iam_audit.score >= 90 %}var(--accent){% else %}var(--warning){% endif %};">
       {{ iam_audit.score }}/100
     </div>
-    <div class="kpi-sub">Status: {{ iam_audit.status|upper }} · {{ metrics.sns.messages_published }} SNS msgs</div>
+    <div class="kpi-sub">Status: {{ iam_audit.status|upper }} · <span id="kpiSnsCount">{{ metrics.sns.messages_published }} SNS msgs</span></div>
   </div>
 </div>
 
@@ -175,7 +175,7 @@
 
 <div class="grid grid-2">
   <section class="card">
-    <h2>Amazon SNS Notification Feed</h2>
+    <h2>Live SNS Notification Feed</h2>
     <div class="table-wrap">
       <table>
         <thead>
@@ -185,7 +185,7 @@
             <th>Published</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody id="snsFeedBody">
           {% for msg in sns_messages %}
             <tr>
               <td>
