@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Edit Match {{ event.event_id }} — SportSphere{% endblock %}
+
+{% block content %}
+<div class="max-w-2xl mx-auto">
+  <div class="mb-5">
+    <a href="{{ url_for('events.organizer_portal') }}" class="text-xs font-bold text-[#0F4C81] hover:underline">
+      ← Back to Organizer Portal
+    </a>
+  </div>
+
+  <section class="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-5 shadow-md">
+    <h1 class="text-2xl font-extrabold text-black">Edit Match: {{ event.event_id }}</h1>
+    <form method="POST" class="space-y-4">
+      <div>
+        <label class="block text-xs font-bold text-black mb-1">Match Title</label>
+        <input type="text" name="title" value="{{ event.title }}" required class="w-full bg-white border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-black">
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-bold text-black mb-1">Team A</label>
+          <input type="text" name="team_a" value="{{ event.team_a }}" required class="w-full bg-white border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-black">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-black mb-1">Team B</label>
+          <input type="text" name="team_b" value="{{ event.team_b }}" required class="w-full bg-white border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-black">
+        </div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label class="block text-xs font-bold text-black mb-1">Venue</label>
+          <input type="text" name="venue" value="{{ event.venue }}" required class="w-full bg-white border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-black">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-black mb-1">City</label>
+          <input type="text" name="city" value="{{ event.city }}" required class="w-full bg-white border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-black">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-black mb-1">Date &amp; Time (UTC)</label>
+          <input type="text" name="event_date" value="{{ event.event_date }}" required class="w-full bg-white border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-black">
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs font-bold text-black mb-1">Description</label>
+        <textarea name="description" rows="3" required class="w-full bg-white border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-black">{{ event.description }}</textarea>
+      </div>
+      <div class="grid grid-cols-3 gap-3">
+        <div>
+          <label class="block text-xs font-bold text-black mb-1">General Stand (₹)</label>
+          <input type="number" step="0.01" name="gen_price" value="{{ event.tiers['General Stand'].price }}" required class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm text-black">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-black mb-1">Premium (₹)</label>
+          <input type="number" step="0.01" name="prem_price" value="{{ event.tiers['Premium'].price }}" required class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm text-black">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-[#B45309] mb-1">VIP Box (₹)</label>
+          <input type="number" step="0.01" name="vip_price" value="{{ event.tiers['VIP Hospitality Box'].price }}" required class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm text-black">
+        </div>
+      </div>
+      <button type="submit" class="w-full py-3 rounded-xl bg-[#0F4C81] hover:bg-[#0A365C] text-white font-extrabold text-sm transition">
+        Save Match Changes
+      </button>
+    </form>
+  </section>
+</div>
+{% endblock %}

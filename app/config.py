@@ -1,74 +1,68 @@
-"""Configuration classes for the SportSphere Flask platform."""
+"""Configuration classes for SportSphere (Render Production & Local Moto Mock)."""
 
 import os
 from datetime import timedelta
 
 
+def _as_bool(val: str | bool | None, default: bool = False) -> bool:
+    if isinstance(val, bool):
+        return val
+    if val is None or val == "":
+        return default
+    return str(val).strip().lower() in ("1", "true", "yes", "on")
+
+
 class BaseConfig:
-    """Base configuration shared across all environments."""
+    """Base stateless configuration (cookie sessions, no local disk persistence)."""
 
     APP_NAME = "SportSphere"
-    APP_VERSION = "1.0.0"
-    SECRET_KEY = os.environ.get("SECRET_KEY", "sportsphere-dev-secret-key-change-me")
+    APP_VERSION = "2.0.0"
+    SECRET_KEY = os.environ.get("SECRET_KEY", "sportsphere-dev-secret-key-change-in-render")
 
-    # Session hardening
+    # Stateless signed-cookie session hardening for Render
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
-    PERMANENT_SESSION_LIFETIME = timedelta(hours=8)
+    SESSION_COOKIE_SECURE = _as_bool(os.environ.get("SESSION_COOKIE_SECURE"), False)
+    REMEMBER_COOKIE_HTTPONLY = True
+    REMEMBER_COOKIE_SAMESITE = "Lax"
+    PERMANENT_SESSION_LIFETIME = timedelta(hours=12)
 
-    # Database URL (Render PostgreSQL connection string)
-    _raw_db_url = os.environ.get("DATABASE_URL", "")
-    if _raw_db_url.startswith("postgres://"):
-        _raw_db_url = _raw_db_url.replace("postgres://", "postgresql://", 1)
-    DATABASE_URL = _raw_db_url
-
-    # Backend mode: "local" (SQLite), "postgres" (Render PostgreSQL), or "aws" (Boto3 DynamoDB + SNS)
-    STORAGE_BACKEND = (
-        os.environ.get("STORAGE_BACKEND")
-        or ("postgres" if _raw_db_url else "local")
-    ).lower()
+    # Dual-mode AWS flag: True -> Moto mock; False -> Real AWS DynamoDB + SNS
+    USE_LOCAL_MOCK = _as_bool(os.environ.get("USE_LOCAL_MOCK"), True)
 
     # AWS Settings
     AWS_REGION = os.environ.get("AWS_REGION", "us-east-1")
-    DYNAMODB_ENDPOINT_URL = os.environ.get("DYNAMODB_ENDPOINT_URL") or None
+    AWS_ACCESS_KEY_ID = os.environ.get("AWS_ACCESS_KEY_ID", "")
+    AWS_SECRET_ACCESS_KEY = os.environ.get("AWS_SECRET_ACCESS_KEY", "")
     DYNAMODB_USERS_TABLE = os.environ.get("DYNAMODB_USERS_TABLE", "SportSphere_Users")
     DYNAMODB_EVENTS_TABLE = os.environ.get("DYNAMODB_EVENTS_TABLE", "SportSphere_Events")
     DYNAMODB_BOOKINGS_TABLE = os.environ.get("DYNAMODB_BOOKINGS_TABLE", "SportSphere_Bookings")
-    DYNAMODB_AUDIT_TABLE = os.environ.get("DYNAMODB_AUDIT_TABLE", "SportSphere_AuditLogs")
-    SNS_BOOKING_TOPIC_ARN = os.environ.get("SNS_BOOKING_TOPIC_ARN", "")
+    SNS_TOPIC_NAME = os.environ.get("SNS_TOPIC_NAME", "SportSphere-Alerts")
+    SNS_TOPIC_ARN = os.environ.get("SNS_TOPIC_ARN", "")
 
-    # Local emulator DB path
-    LOCAL_DB_PATH = os.environ.get(
-        "LOCAL_DB_PATH",
-        os.path.join(os.path.dirname(os.path.dirname(__file__)), "instance", "sportsphere_local.db"),
-    )
-
-    # Seed sample data on startup when empty
-    SEED_DEMO_DATA = os.environ.get("SEED_DEMO_DATA", "true").lower() == "true"
+    # Auto-seed demo accounts and matches when empty
+    SEED_DEMO_DATA = _as_bool(os.environ.get("SEED_DEMO_DATA"), True)
 
 
 class DevelopmentConfig(BaseConfig):
-    """Local development configuration."""
+    """Local development with Moto AWS mock."""
 
     DEBUG = True
 
 
 class ProductionConfig(BaseConfig):
-    """Production configuration for Render (PostgreSQL) or AWS EC2 (DynamoDB + SNS)."""
+    """Production configuration for Render behind Gunicorn + reverse proxy."""
 
     DEBUG = False
-    SESSION_COOKIE_SECURE = os.environ.get("SESSION_COOKIE_SECURE", "false").lower() == "true"
-    STORAGE_BACKEND = (
-        os.environ.get("STORAGE_BACKEND")
-        or ("postgres" if BaseConfig.DATABASE_URL else "aws")
-    ).lower()
+    USE_LOCAL_MOCK = _as_bool(os.environ.get("USE_LOCAL_MOCK"), False)
+    SESSION_COOKIE_SECURE = _as_bool(os.environ.get("SESSION_COOKIE_SECURE"), True)
 
 
 class TestingConfig(BaseConfig):
-    """Isolated testing configuration."""
+    """Isolated testing configuration using Moto AWS mock."""
 
     TESTING = True
-    STORAGE_BACKEND = "local"
+    USE_LOCAL_MOCK = True
     SEED_DEMO_DATA = True
 
 

@@ -1,209 +1,157 @@
-/* Real-Time SportSphere Frontend Sync & Interactive Controls */
+/* SportSphere Real-Time Inventory, Moving Shows Carousel, Checkout & Admin Telemetry */
 (function () {
-  function setSyncClock() {
+  function updateClock() {
     const el = document.getElementById("syncClock");
-    if (el) {
-      const now = new Date();
-      el.textContent = now.toLocaleTimeString();
+    if (el) el.textContent = new Date().toLocaleTimeString();
+  }
+
+  function applyBadgeClasses(el, badge) {
+    if (!el || !badge) return;
+    el.textContent = badge.label;
+    if (badge.tone === "danger") {
+      el.className = "px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-rose-50 text-rose-800 border border-rose-300 shadow";
+    } else if (badge.tone === "amber") {
+      el.className = "px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-300 shadow";
+    } else if (badge.tone === "emerald") {
+      el.className = "px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-300 shadow";
+    } else {
+      el.className = "px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-white text-black border border-slate-300 shadow";
     }
   }
 
-  /* 1. Events Explorer Live Seat Polling */
-  function initEventsFeed() {
-    const grid = document.getElementById("eventsGrid");
+  /* 0. Moving Shows Hero Carousel */
+  function initShowsCarousel() {
+    const carousel = document.getElementById("showsCarousel");
+    const track = document.getElementById("carouselTrack");
+    if (!carousel || !track) return;
+
+    const dots = Array.from(document.querySelectorAll(".carousel-dot"));
+    const total = dots.length;
+    if (total <= 1) return;
+
+    let current = 0;
+    let timer = null;
+
+    function goTo(index) {
+      current = (index + total) % total;
+      track.style.transform = `translateX(-${current * 100}%)`;
+      dots.forEach((d, idx) => {
+        d.className = idx === current
+          ? "carousel-dot w-6 h-2 rounded-full transition-all bg-[#0F4C81]"
+          : "carousel-dot w-2.5 h-2 rounded-full transition-all bg-slate-400";
+      });
+    }
+
+    function startAuto() {
+      stopAuto();
+      timer = setInterval(() => goTo(current + 1), 4500);
+    }
+
+    function stopAuto() {
+      if (timer) clearInterval(timer);
+      timer = null;
+    }
+
+    const prevBtn = document.getElementById("carouselPrev");
+    const nextBtn = document.getElementById("carouselNext");
+    if (prevBtn) prevBtn.addEventListener("click", () => { goTo(current - 1); startAuto(); });
+    if (nextBtn) nextBtn.addEventListener("click", () => { goTo(current + 1); startAuto(); });
+    dots.forEach((d) => {
+      d.addEventListener("click", () => {
+        goTo(parseInt(d.dataset.slideIdx || "0", 10));
+        startAuto();
+      });
+    });
+
+    carousel.addEventListener("mouseenter", stopAuto);
+    carousel.addEventListener("mouseleave", startAuto);
+    startAuto();
+  }
+
+  /* 1. Home Page Live Seat Polling */
+  function initHomePolling() {
+    const grid = document.getElementById("matchesGrid");
     if (!grid) return;
 
     const sport = grid.dataset.sport || "All";
-    const query = grid.dataset.query || "";
+    const q = grid.dataset.q || "";
+    const city = grid.dataset.city || "";
+    const date = grid.dataset.date || "";
 
-    async function refreshEvents() {
+    async function syncHome() {
       try {
-        const params = new URLSearchParams({ sport, q: query });
-        const res = await fetch(`/api/events?${params.toString()}`, { headers: { Accept: "application/json" } });
+        const params = new URLSearchParams({ sport, q, city, date });
+        const res = await fetch(`/events/live?${params.toString()}`);
         if (!res.ok) return;
         const data = await res.json();
-
-        let totalSeats = 0;
         (data.events || []).forEach((ev) => {
-          totalSeats += Number(ev.available_tickets || 0);
           const seatEl = document.getElementById(`seats-${ev.event_id}`);
+          const badgeEl = document.getElementById(`badge-${ev.event_id}`);
           const barEl = document.getElementById(`bar-${ev.event_id}`);
-          if (seatEl) {
-            seatEl.textContent = `${ev.available_tickets} / ${ev.total_capacity} seats left`;
-          }
-          if (barEl && ev.total_capacity > 0) {
-            const pct = ((ev.total_capacity - ev.available_tickets) / ev.total_capacity) * 100;
+          if (seatEl) seatEl.textContent = `${ev.available_seats.toLocaleString()} seats left`;
+          if (badgeEl) applyBadgeClasses(badgeEl, ev.badge);
+          if (barEl && ev.total_seats > 0) {
+            const pct = ((ev.total_seats - ev.available_seats) / ev.total_seats) * 100;
             barEl.style.width = `${pct.toFixed(1)}%`;
           }
         });
-
-        const totalEl = document.getElementById("totalLiveSeats");
-        if (totalEl) {
-          totalEl.textContent = totalSeats.toLocaleString();
-        }
-        setSyncClock();
-      } catch (_err) {
-        /* Silent retry on next interval */
-      }
-    }
-
-    setInterval(refreshEvents, 5000);
-  }
-
-  /* 2. Event Detail Live Inventory & Price Calculator */
-  function initEventDetail() {
-    const container = document.getElementById("eventDetailRoot");
-    if (!container) return;
-
-    const eventId = container.dataset.eventId;
-    const tierSelect = document.getElementById("tier");
-    const qtyInput = document.getElementById("quantity");
-    const totalEl = document.getElementById("liveOrderTotal");
-
-    function updateOrderTotal() {
-      if (!tierSelect || !qtyInput || !totalEl) return;
-      const opt = tierSelect.options[tierSelect.selectedIndex];
-      const price = parseFloat(opt ? opt.dataset.price || "0" : "0");
-      const qty = Math.max(1, Math.min(10, parseInt(qtyInput.value || "1", 10) || 1));
-      totalEl.textContent = `$${(price * qty).toFixed(2)}`;
-    }
-
-    if (tierSelect) tierSelect.addEventListener("change", updateOrderTotal);
-    if (qtyInput) qtyInput.addEventListener("input", updateOrderTotal);
-    updateOrderTotal();
-
-    async function refreshEvent() {
-      try {
-        const res = await fetch(`/api/events/${encodeURIComponent(eventId)}`);
-        if (!res.ok) return;
-        const data = await res.json();
-        const ev = data.event;
-        if (!ev) return;
-
-        const remEl = document.getElementById("detailRemainingTotal");
-        if (remEl) remEl.textContent = `${ev.available_tickets} / ${ev.total_capacity}`;
-
-        ["VIP", "Premium", "Standard"].forEach((tName) => {
-          const t = ev.tiers && ev.tiers[tName];
-          if (!t) return;
-          const cell = document.getElementById(`tier-avail-${tName}`);
-          if (cell) cell.textContent = t.available;
-          if (tierSelect) {
-            const opt = Array.from(tierSelect.options).find((o) => o.value === tName);
-            if (opt) {
-              opt.textContent = `${tName} — $${Number(t.price).toFixed(2)} (${t.available} left)`;
-              opt.disabled = Number(t.available) <= 0;
-            }
-          }
-        });
-        setSyncClock();
+        updateClock();
       } catch (_err) {}
     }
 
-    setInterval(refreshEvent, 4000);
+    setInterval(syncHome, 5000);
   }
 
-  /* 3. My Tickets Live Check-In Sync */
-  function initMyTicketsSync() {
-    const root = document.getElementById("myTicketsRoot");
+  /* 2. Event Detail Live Inventory Sync */
+  function initDetailSync() {
+    const root = document.getElementById("eventDetailRoot");
+    if (!root) return;
+    const eventId = root.dataset.eventId;
+
+    async function syncDetail() {
+      try {
+        const res = await fetch(`/events/${encodeURIComponent(eventId)}/live`);
+        if (!res.ok) return;
+        const { event } = await res.json();
+        if (!event) return;
+        const rem = document.getElementById("detailTotalRemaining");
+        if (rem) rem.textContent = `${event.available_seats} / ${event.total_seats} remaining`;
+        updateClock();
+      } catch (_err) {}
+    }
+
+    setInterval(syncDetail, 5000);
+  }
+
+  /* 3. Admin Telemetry Auto-Refresh */
+  function initAdminTelemetry() {
+    const root = document.getElementById("adminTelemetryRoot");
     if (!root) return;
 
-    async function refreshTickets() {
+    async function syncAdmin() {
       try {
-        const res = await fetch("/api/bookings", { headers: { Accept: "application/json" } });
+        const res = await fetch("/admin/telemetry");
         if (!res.ok) return;
         const data = await res.json();
-        (data.bookings || []).forEach((b) => {
-          const badge = document.getElementById(`ticket-status-${b.booking_id}`);
-          if (!badge) return;
-          if (b.checked_in) {
-            badge.className = "badge badge-success";
-            badge.textContent = "Checked In";
-          } else if (b.status === "confirmed") {
-            badge.className = "badge badge-success";
-            badge.textContent = "Confirmed";
-          } else {
-            badge.className = "badge badge-danger";
-            badge.textContent = b.status;
-          }
-        });
-        setSyncClock();
+        const m = data.metrics;
+        const p95El = document.getElementById("adminHttpP95");
+        const dbEl = document.getElementById("adminDbOps");
+        const snsEl = document.getElementById("adminSnsCount");
+        if (p95El && m) p95El.textContent = `${m.http.p95_ms} ms`;
+        if (dbEl && m) dbEl.textContent = `${m.dynamodb.read_ops} R / ${m.dynamodb.write_ops} W (${m.dynamodb.conditional_conflicts} conflicts)`;
+        if (snsEl && m) snsEl.textContent = `${m.sns.messages_published} alerts`;
+        updateClock();
       } catch (_err) {}
     }
 
-    setInterval(refreshTickets, 5000);
-  }
-
-  /* 4. Admin Command Center Live Telemetry & SNS Feed */
-  function initAdminRealtime() {
-    const root = document.getElementById("adminRealtimeRoot");
-    if (!root) return;
-
-    async function refreshAdmin() {
-      try {
-        const [mRes, sRes] = await Promise.all([
-          fetch("/api/metrics", { headers: { Accept: "application/json" } }),
-          fetch("/api/sns/logs", { headers: { Accept: "application/json" } }),
-        ]);
-
-        if (mRes.ok) {
-          const m = await mRes.json();
-          const p95 = document.getElementById("kpiHttpP95");
-          const reqs = document.getElementById("kpiHttpReqs");
-          const dbP95 = document.getElementById("kpiDbP95");
-          const dbOps = document.getElementById("kpiDbOps");
-          const snsCount = document.getElementById("kpiSnsCount");
-
-          if (p95) p95.textContent = `${m.http.p95_ms} ms`;
-          if (reqs) reqs.textContent = `${m.http.total_requests} reqs · ${m.http.error_rate_pct}% errors`;
-          if (dbP95) dbP95.textContent = `${m.dynamodb.p95_ms} ms`;
-          if (dbOps) {
-            dbOps.textContent = `${m.dynamodb.read_ops} R / ${m.dynamodb.write_ops} W / ${m.dynamodb.conditional_conflicts} conflicts`;
-          }
-          if (snsCount) snsCount.textContent = `${m.sns.messages_published} SNS msgs`;
-        }
-
-        if (sRes.ok) {
-          const s = await sRes.json();
-          const tbody = document.getElementById("snsFeedBody");
-          if (tbody && Array.isArray(s.messages)) {
-            tbody.innerHTML = s.messages
-              .slice(0, 15)
-              .map(
-                (msg) => `
-                <tr>
-                  <td>
-                    <div><strong>${escapeHtml(msg.subject)}</strong></div>
-                    <div style="font-size:0.8rem; color:var(--muted);">${escapeHtml(msg.message)}</div>
-                  </td>
-                  <td><code>${escapeHtml(msg.delivery_mode)}</code></td>
-                  <td style="font-size:0.78rem;">${escapeHtml((msg.published_at || "").slice(0, 19))}</td>
-                </tr>`
-              )
-              .join("");
-          }
-        }
-        setSyncClock();
-      } catch (_err) {}
-    }
-
-    setInterval(refreshAdmin, 4000);
-  }
-
-  function escapeHtml(str) {
-    return String(str || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;");
+    setInterval(syncAdmin, 5000);
   }
 
   document.addEventListener("DOMContentLoaded", function () {
-    setSyncClock();
-    initEventsFeed();
-    initEventDetail();
-    initMyTicketsSync();
-    initAdminRealtime();
+    updateClock();
+    initShowsCarousel();
+    initHomePolling();
+    initDetailSync();
+    initAdminTelemetry();
   });
 })();

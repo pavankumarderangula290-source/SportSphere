@@ -1,130 +1,86 @@
 {% extends "base.html" %}
-{% block title %}Admin Command Center — SportSphere{% endblock %}
+{% block title %}Admin Cloud Overview — SportSphere{% endblock %}
 
 {% block content %}
-<div id="adminRealtimeRoot" style="margin-bottom:1.5rem;">
-  <h1>Administrator Operations &amp; Cloud Command Center</h1>
-  <p style="color:var(--muted);">
-    Live telemetry, database latencies, IAM least-privilege compliance, notification feed, and stakeholder RBAC.
-  </p>
+<div id="adminTelemetryRoot" class="flex flex-wrap items-center justify-between gap-4 mb-8">
+  <div>
+    <h1 class="text-2xl sm:text-3xl font-extrabold text-black">Admin Cloud Overview</h1>
+    <p class="text-sm text-slate-600 mt-1">Manage user roles, monitor AWS DynamoDB/SNS health, or switch to dedicated Shows &amp; Bookings control pages.</p>
+  </div>
+  <div class="flex flex-wrap gap-2.5">
+    <a href="{{ url_for('admin.shows_control') }}" class="px-4 py-2.5 rounded-xl bg-[#0F4C81] hover:bg-[#0A365C] text-white text-xs font-extrabold transition shadow-sm">
+      🏟️ Manage Shows ({{ pending_events|length }} pending)
+    </a>
+    <a href="{{ url_for('admin.bookings_control') }}" class="px-4 py-2.5 rounded-xl bg-[#059669] hover:bg-emerald-700 text-white text-xs font-extrabold transition shadow-sm">
+      🎟️ Manage Ticket Bookings
+    </a>
+  </div>
 </div>
 
-<div class="grid grid-4" style="margin-bottom:1.5rem;">
-  <div class="kpi-card">
-    <div class="kpi-label">Total Revenue</div>
-    <div class="kpi-value" style="color:var(--accent);">${{ "%.2f"|format(total_revenue) }}</div>
-    <div class="kpi-sub">{{ total_tickets_sold }} tickets sold across {{ events|length }} events</div>
+<!-- Platform Telemetry KPIs -->
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+  <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+    <div class="text-xs uppercase font-bold text-slate-500">Platform Revenue</div>
+    <div class="text-3xl font-black text-[#059669] mt-1">₹{{ "{:,.2f}".format(total_revenue) }}</div>
+    <div class="text-xs text-slate-600 mt-1">{{ total_tickets_sold }} total tickets sold</div>
   </div>
-  <div class="kpi-card">
-    <div class="kpi-label">HTTP Latency (p95)</div>
-    <div class="kpi-value" id="kpiHttpP95" style="color:var(--primary);">{{ metrics.http.p95_ms }} ms</div>
-    <div class="kpi-sub" id="kpiHttpReqs">{{ metrics.http.total_requests }} reqs · {{ metrics.http.error_rate_pct }}% errors</div>
+  <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+    <div class="text-xs uppercase font-bold text-slate-500">HTTP p95 Latency</div>
+    <div id="adminHttpP95" class="text-3xl font-black text-black mt-1">{{ metrics.http.p95_ms }} ms</div>
+    <div class="text-xs text-slate-600 mt-1">{{ metrics.http.total_requests }} requests · {{ metrics.http.error_rate_pct }}% errors</div>
   </div>
-  <div class="kpi-card">
-    <div class="kpi-label">Database Latency (p95)</div>
-    <div class="kpi-value" id="kpiDbP95">{{ metrics.dynamodb.p95_ms }} ms</div>
-    <div class="kpi-sub" id="kpiDbOps">{{ metrics.dynamodb.read_ops }} R / {{ metrics.dynamodb.write_ops }} W / {{ metrics.dynamodb.conditional_conflicts }} conflicts</div>
-  </div>
-  <div class="kpi-card">
-    <div class="kpi-label">IAM Security Score</div>
-    <div class="kpi-value" style="color:{% if iam_audit.score >= 90 %}var(--accent){% else %}var(--warning){% endif %};">
-      {{ iam_audit.score }}/100
+  <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+    <div class="text-xs uppercase font-bold text-slate-500">DynamoDB Operations</div>
+    <div class="text-xl font-black text-[#0F4C81] mt-1" id="adminDbOps">
+      {{ metrics.dynamodb.read_ops }} R / {{ metrics.dynamodb.write_ops }} W ({{ metrics.dynamodb.conditional_conflicts }} conflicts)
     </div>
-    <div class="kpi-sub">Status: {{ iam_audit.status|upper }} · <span id="kpiSnsCount">{{ metrics.sns.messages_published }} SNS msgs</span></div>
+    <div class="text-xs text-slate-600 mt-1">p95 DB latency: {{ metrics.dynamodb.p95_ms }} ms</div>
+  </div>
+  <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+    <div class="text-xs uppercase font-bold text-slate-500">AWS Health &amp; SNS</div>
+    <div class="text-2xl font-black {% if aws_health.healthy %}text-[#059669]{% else %}text-rose-700{% endif %} mt-1">
+      {{ 'ALL SYSTEMS HEALTHY' if aws_health.healthy else 'DEGRADED' }}
+    </div>
+    <div id="adminSnsCount" class="text-xs text-slate-600 mt-1">{{ metrics.sns.messages_published }} alerts published</div>
   </div>
 </div>
 
-<div class="grid grid-2" style="margin-bottom:1.5rem;">
-  <section class="card">
-    <h2>System Performance &amp; Scalability (Objective 4)</h2>
-    <div class="table-wrap">
-      <table>
-        <thead>
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+  <!-- User Role Management -->
+  <section class="bg-white border border-slate-200 rounded-2xl p-6 space-y-4 shadow-sm">
+    <h2 class="text-lg font-extrabold text-black">User Role Management</h2>
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-xs sm:text-sm">
+        <thead class="text-[11px] uppercase text-slate-600 bg-slate-50 border-b border-slate-200">
           <tr>
-            <th>Endpoint</th>
-            <th>Requests</th>
-            <th>Errors</th>
-            <th>Avg (ms)</th>
-            <th>p95 (ms)</th>
+            <th class="py-2.5 px-2">User</th>
+            <th class="py-2.5 px-2">Role / Status</th>
+            <th class="py-2.5 px-2">Update</th>
           </tr>
         </thead>
-        <tbody>
-          {% for ep in metrics.top_endpoints %}
-            <tr>
-              <td><code>{{ ep.endpoint }}</code></td>
-              <td>{{ ep.requests }}</td>
-              <td>{{ ep.errors }}</td>
-              <td>{{ ep.avg_ms }}</td>
-              <td>{{ ep.p95_ms }}</td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </section>
-
-  <section class="card">
-    <h2>IAM Least-Privilege Audit (Objective 5)</h2>
-    <p style="font-size:0.86rem; color:var(--muted);">
-      Evaluated <code>infra/iam/ec2_instance_profile_policy.json</code> ({{ iam_audit.statements_checked }} statements).
-    </p>
-    {% for f in iam_audit.findings %}
-      <div class="alert {% if f.severity == 'PASS' %}alert-success{% elif f.severity == 'LOW' %}alert-info{% else %}alert-danger{% endif %}">
-        <strong>[{{ f.severity }}] {{ f.sid }}:</strong> {{ f.message }}
-      </div>
-    {% endfor %}
-
-    <h3>RBAC Permission Matrix</h3>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Role</th><th>Granted Capabilities</th></tr></thead>
-        <tbody>
-          {% for role, perms in role_permissions.items() %}
-            <tr>
-              <td><span class="badge badge-sport">{{ role }}</span></td>
-              <td><code>{{ perms|join(", ") }}</code></td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </section>
-</div>
-
-<div class="grid grid-2" style="margin-bottom:1.5rem;">
-  <section class="card">
-    <h2>User &amp; Role Management</h2>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>User</th>
-            <th>Role</th>
-            <th>Status</th>
-            <th>Update</th>
-          </tr>
-        </thead>
-        <tbody>
+        <tbody class="divide-y divide-slate-200">
           {% for u in users %}
             <tr>
-              <td>
-                <div><strong>{{ u.name }}</strong></div>
-                <div style="font-size:0.78rem; color:var(--muted);">{{ u.email }}</div>
+              <td class="py-3 px-2">
+                <div class="font-bold text-black">{{ u.name }}</div>
+                <div class="text-xs text-slate-600">{{ u.email }}</div>
               </td>
-              <td>{{ u.role }}</td>
-              <td><span class="badge {% if u.status == 'active' %}badge-success{% else %}badge-danger{% endif %}">{{ u.status }}</span></td>
-              <td>
-                <form method="POST" action="{{ url_for('admin.update_user', user_id=u.user_id) }}" style="display:flex; gap:0.3rem;">
-                  <select name="role">
+              <td class="py-3 px-2">
+                <span class="text-xs font-bold text-[#0F4C81]">{{ u.role }}</span>
+                <span class="text-xs text-slate-600">/ {{ u.status }}</span>
+              </td>
+              <td class="py-3 px-2">
+                <form method="POST" action="{{ url_for('admin.update_user_role', user_id=u.user_id) }}" class="flex gap-1.5">
+                  <select name="role" class="bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs text-black">
                     <option value="attendee" {% if u.role == 'attendee' %}selected{% endif %}>attendee</option>
                     <option value="organizer" {% if u.role == 'organizer' %}selected{% endif %}>organizer</option>
                     <option value="admin" {% if u.role == 'admin' %}selected{% endif %}>admin</option>
                   </select>
-                  <select name="status">
+                  <select name="status" class="bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs text-black">
                     <option value="active" {% if u.status == 'active' %}selected{% endif %}>active</option>
                     <option value="suspended" {% if u.status == 'suspended' %}selected{% endif %}>suspended</option>
                   </select>
-                  <button type="submit" class="btn btn-outline btn-sm">Save</button>
+                  <button type="submit" class="px-2.5 py-1 rounded-lg bg-[#0F4C81] hover:bg-[#0A365C] text-xs font-bold text-white">Save</button>
                 </form>
               </td>
             </tr>
@@ -134,101 +90,43 @@
     </div>
   </section>
 
-  <section class="card">
-    <h2>Event Moderation</h2>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Event</th>
-            <th>Organizer</th>
-            <th>Status</th>
-            <th>Action</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for ev in events %}
-            <tr>
-              <td>
-                <div><strong>{{ ev.title }}</strong></div>
-                <div style="font-size:0.78rem; color:var(--muted);">{{ ev.event_id }} · {{ ev.available_tickets }}/{{ ev.total_capacity }} left</div>
-              </td>
-              <td>{{ ev.organizer_name }}</td>
-              <td><span class="badge {% if ev.status == 'published' %}badge-success{% else %}badge-warning{% endif %}">{{ ev.status }}</span></td>
-              <td>
-                <form method="POST" action="{{ url_for('admin.moderate_event', event_id=ev.event_id) }}" style="display:flex; gap:0.3rem;">
-                  <select name="status">
-                    <option value="published" {% if ev.status == 'published' %}selected{% endif %}>published</option>
-                    <option value="suspended" {% if ev.status == 'suspended' %}selected{% endif %}>suspended</option>
-                    <option value="cancelled" {% if ev.status == 'cancelled' %}selected{% endif %}>cancelled</option>
-                  </select>
-                  <button type="submit" class="btn btn-outline btn-sm">Apply</button>
-                </form>
-              </td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+  <!-- AWS DynamoDB & SNS Health Monitor -->
+  <section class="bg-white border border-slate-200 rounded-2xl p-6 space-y-4 shadow-sm">
+    <h2 class="text-lg font-extrabold text-black">AWS DynamoDB &amp; SNS Health Monitor</h2>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+      {% for t_name, info in aws_health.dynamodb_tables.items() %}
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+          <div class="text-slate-600 font-mono font-semibold">{{ t_name }}</div>
+          <div class="mt-1 flex items-center justify-between">
+            <span class="font-bold {% if info.status == 'ACTIVE' %}text-[#059669]{% else %}text-rose-700{% endif %}">
+              {{ info.status }}
+            </span>
+            <span class="text-slate-600">Items: {{ info.get('item_count', 0) }}</span>
+          </div>
+        </div>
+      {% endfor %}
+      <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+        <div class="text-slate-600 font-mono font-semibold">Amazon SNS Topic</div>
+        <div class="mt-1 flex items-center justify-between">
+          <span class="font-bold {% if aws_health.sns.status == 'ACTIVE' %}text-[#059669]{% else %}text-amber-700{% endif %}">
+            {{ aws_health.sns.status }}
+          </span>
+          <span class="text-slate-500 truncate max-w-[140px]" title="{{ aws_health.sns.topic_arn }}">{{ aws_health.sns.topic_arn }}</span>
+        </div>
+      </div>
     </div>
-  </section>
-</div>
 
-<div class="grid grid-2">
-  <section class="card">
-    <h2>Live SNS Notification Feed</h2>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Subject</th>
-            <th>Mode</th>
-            <th>Published</th>
-          </tr>
-        </thead>
-        <tbody id="snsFeedBody">
-          {% for msg in sns_messages %}
-            <tr>
-              <td>
-                <div><strong>{{ msg.subject }}</strong></div>
-                <div style="font-size:0.8rem; color:var(--muted);">{{ msg.message }}</div>
-              </td>
-              <td><code>{{ msg.delivery_mode }}</code></td>
-              <td style="font-size:0.78rem;">{{ msg.published_at[:19] }}</td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </section>
-
-  <section class="card">
-    <h2>Security &amp; RBAC Audit Logs</h2>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Actor</th>
-            <th>Action</th>
-            <th>Outcome</th>
-            <th>Time</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for log in audit_logs %}
-            <tr>
-              <td>
-                <div>{{ log.actor_email }}</div>
-                <div style="font-size:0.75rem; color:var(--muted);">{{ log.actor_role }}</div>
-              </td>
-              <td><code>{{ log.action }}</code></td>
-              <td>
-                <span class="badge {% if log.outcome == 'ALLOW' %}badge-success{% else %}badge-danger{% endif %}">{{ log.outcome }}</span>
-              </td>
-              <td style="font-size:0.78rem;">{{ log.created_at[:19] }}</td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+    <h3 class="text-sm font-extrabold text-black pt-2">Recent Amazon SNS Alerts</h3>
+    <div class="space-y-2 max-h-56 overflow-y-auto pr-1">
+      {% for msg in sns_logs %}
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs">
+          <div class="flex justify-between gap-2">
+            <strong class="text-[#0F4C81]">{{ msg.subject }}</strong>
+            <span class="text-slate-500 font-mono">{{ msg.published_at[:19] }}</span>
+          </div>
+          <p class="text-black mt-1">{{ msg.message }}</p>
+        </div>
+      {% endfor %}
     </div>
   </section>
 </div>

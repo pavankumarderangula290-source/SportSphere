@@ -1,32 +1,40 @@
-"""AWS DynamoDB & Amazon SNS integration layer with a thread-safe local emulator.
+"""Dual-mode AWS Boto3 service layer for Amazon DynamoDB and Amazon SNS.
 
-Supports two modes controlled by ``STORAGE_BACKEND``:
-- ``aws``: Uses Boto3 to talk directly to Amazon DynamoDB and Amazon SNS (recommended
-  with an IAM Instance Profile on EC2).
-- ``local``: Uses a thread-safe SQLite-backed DynamoDB + SNS emulator with atomic
-  conditional updates for zero-oversell ticket booking and offline testing.
+- Production Mode (USE_LOCAL_MOCK=False): Connects to live AWS DynamoDB & SNS
+  using AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, and AWS_REGION.
+- Local Mock Mode (USE_LOCAL_MOCK=True): Runs identical Boto3 calls against
+  Moto's in-memory AWS DynamoDB & SNS emulator so the full stack works offline.
 """
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from decimal import Decimal
-import json
 import os
-import sqlite3
 import threading
 import time
-import uuid
+
+import boto3
+from boto3.dynamodb.conditions import Key
+from botocore.exceptions import ClientError
 
 from app.services.metrics_service import metrics_collector
 
 
+SPORT_CATEGORIES = ["Cricket", "Football", "Kabaddi", "Tennis", "Motorsport"]
+TICKET_TIERS = ["General Stand", "Premium", "VIP Hospitality Box"]
+
+_MOCK_LOCK = threading.Lock()
+_MOCK_INSTANCE = None
+
+
 class ConditionalCheckFailedError(Exception):
-    """Raised when an atomic DynamoDB ConditionExpression fails (e.g., sold out)."""
+    """Raised when DynamoDB ConditionExpression fails (e.g., sold out or inactive)."""
 
 
 class DuplicateRecordError(Exception):
-    """Raised when inserting a record that violates uniqueness constraints."""
+    """Raised when attempting to register an already existing user email."""
 
 
 def _now_iso() -> str:
@@ -34,7 +42,6 @@ def _now_iso() -> str:
 
 
 def _to_dynamo(obj):
-    """Recursively convert floats to Decimal for DynamoDB serialization."""
     if isinstance(obj, float):
         return Decimal(str(obj))
     if isinstance(obj, dict):
@@ -45,7 +52,6 @@ def _to_dynamo(obj):
 
 
 def _from_dynamo(obj):
-    """Recursively convert DynamoDB Decimals back to int/float."""
     if isinstance(obj, Decimal):
         return int(obj) if obj % 1 == 0 else float(obj)
     if isinstance(obj, dict):
@@ -55,1134 +61,393 @@ def _from_dynamo(obj):
     return obj
 
 
-class LocalEmulatorBackend:
-    """Thread-safe SQLite emulator mirroring DynamoDB atomic operations & SNS pub/sub."""
+def ensure_moto_started() -> None:
+    """Start Moto mock_aws() once per process for local mock execution."""
+    global _MOCK_INSTANCE
+    with _MOCK_LOCK:
+        if _MOCK_INSTANCE is None:
+            from moto import mock_aws
 
-    def __init__(self, db_path: str):
-        self.db_path = db_path
-        os.makedirs(os.path.dirname(db_path), exist_ok=True)
-        self._lock = threading.Lock()
-        self._init_schema()
-
-    def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.db_path, check_same_thread=False, timeout=30.0)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL;")
-        return conn
-
-    def _init_schema(self) -> None:
-        with self._lock:
-            conn = self._connect()
-            try:
-                conn.executescript(
-                    """
-                    CREATE TABLE IF NOT EXISTS users (
-                        user_id TEXT PRIMARY KEY,
-                        email TEXT UNIQUE NOT NULL,
-                        data TEXT NOT NULL
-                    );
-                    CREATE TABLE IF NOT EXISTS events (
-                        event_id TEXT PRIMARY KEY,
-                        organizer_id TEXT NOT NULL,
-                        status TEXT NOT NULL,
-                        available_tickets INTEGER NOT NULL,
-                        data TEXT NOT NULL
-                    );
-                    CREATE TABLE IF NOT EXISTS bookings (
-                        booking_id TEXT PRIMARY KEY,
-                        user_id TEXT NOT NULL,
-                        event_id TEXT NOT NULL,
-                        booking_code TEXT UNIQUE NOT NULL,
-                        data TEXT NOT NULL
-                    );
-                    CREATE TABLE IF NOT EXISTS audit_logs (
-                        log_id TEXT PRIMARY KEY,
-                        created_at TEXT NOT NULL,
-                        data TEXT NOT NULL
-                    );
-                    CREATE TABLE IF NOT EXISTS sns_messages (
-                        message_id TEXT PRIMARY KEY,
-                        topic_arn TEXT NOT NULL,
-                        subject TEXT NOT NULL,
-                        message TEXT NOT NULL,
-                        attributes TEXT NOT NULL,
-                        published_at TEXT NOT NULL
-                    );
-                    """
-                )
-                conn.commit()
-            finally:
-                conn.close()
-
-    # --- Users ---
-    def get_user_by_email(self, email: str) -> dict | None:
-        t0 = time.perf_counter()
-        with self._lock:
-            conn = self._connect()
-            try:
-                row = conn.execute("SELECT data FROM users WHERE email = ?", (email.lower(),)).fetchone()
-                metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
-                return json.loads(row["data"]) if row else None
-            finally:
-                conn.close()
-
-    def get_user_by_id(self, user_id: str) -> dict | None:
-        t0 = time.perf_counter()
-        with self._lock:
-            conn = self._connect()
-            try:
-                row = conn.execute("SELECT data FROM users WHERE user_id = ?", (user_id,)).fetchone()
-                metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
-                return json.loads(row["data"]) if row else None
-            finally:
-                conn.close()
-
-    def create_user(self, user: dict) -> dict:
-        t0 = time.perf_counter()
-        with self._lock:
-            conn = self._connect()
-            try:
-                conn.execute(
-                    "INSERT INTO users (user_id, email, data) VALUES (?, ?, ?)",
-                    (user["user_id"], user["email"].lower(), json.dumps(user)),
-                )
-                conn.commit()
-                metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
-                return user
-            except sqlite3.IntegrityError as exc:
-                metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000, conditional_failed=True)
-                raise DuplicateRecordError("Email already registered.") from exc
-            finally:
-                conn.close()
-
-    def list_users(self) -> list[dict]:
-        t0 = time.perf_counter()
-        with self._lock:
-            conn = self._connect()
-            try:
-                rows = conn.execute("SELECT data FROM users").fetchall()
-                metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
-                users = [json.loads(r["data"]) for r in rows]
-                users.sort(key=lambda u: u.get("created_at", ""), reverse=True)
-                return users
-            finally:
-                conn.close()
-
-    def update_user(self, user_id: str, updates: dict) -> dict | None:
-        t0 = time.perf_counter()
-        with self._lock:
-            conn = self._connect()
-            try:
-                row = conn.execute("SELECT data FROM users WHERE user_id = ?", (user_id,)).fetchone()
-                if not row:
-                    return None
-                user = json.loads(row["data"])
-                user.update(updates)
-                conn.execute("UPDATE users SET data = ? WHERE user_id = ?", (json.dumps(user), user_id))
-                conn.commit()
-                metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
-                return user
-            finally:
-                conn.close()
-
-    # --- Events ---
-    def create_event(self, event: dict) -> dict:
-        t0 = time.perf_counter()
-        with self._lock:
-            conn = self._connect()
-            try:
-                conn.execute(
-                    "INSERT INTO events (event_id, organizer_id, status, available_tickets, data) VALUES (?, ?, ?, ?, ?)",
-                    (
-                        event["event_id"],
-                        event["organizer_id"],
-                        event["status"],
-                        int(event["available_tickets"]),
-                        json.dumps(event),
-                    ),
-                )
-                conn.commit()
-                metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
-                return event
-            finally:
-                conn.close()
-
-    def get_event(self, event_id: str) -> dict | None:
-        t0 = time.perf_counter()
-        with self._lock:
-            conn = self._connect()
-            try:
-                row = conn.execute("SELECT data FROM events WHERE event_id = ?", (event_id,)).fetchone()
-                metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
-                return json.loads(row["data"]) if row else None
-            finally:
-                conn.close()
-
-    def list_events(self, organizer_id: str | None = None) -> list[dict]:
-        t0 = time.perf_counter()
-        with self._lock:
-            conn = self._connect()
-            try:
-                if organizer_id:
-                    rows = conn.execute("SELECT data FROM events WHERE organizer_id = ?", (organizer_id,)).fetchall()
-                else:
-                    rows = conn.execute("SELECT data FROM events").fetchall()
-                metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
-                events = [json.loads(r["data"]) for r in rows]
-                events.sort(key=lambda e: e.get("event_date", ""))
-                return events
-            finally:
-                conn.close()
-
-    def update_event(self, event_id: str, updates: dict) -> dict | None:
-        t0 = time.perf_counter()
-        with self._lock:
-            conn = self._connect()
-            try:
-                row = conn.execute("SELECT data FROM events WHERE event_id = ?", (event_id,)).fetchone()
-                if not row:
-                    return None
-                event = json.loads(row["data"])
-                event.update(updates)
-                event["updated_at"] = _now_iso()
-                conn.execute(
-                    "UPDATE events SET status = ?, available_tickets = ?, data = ? WHERE event_id = ?",
-                    (event["status"], int(event["available_tickets"]), json.dumps(event), event_id),
-                )
-                conn.commit()
-                metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
-                return event
-            finally:
-                conn.close()
-
-    def reserve_tickets_atomically(self, event_id: str, quantity: int, tier: str) -> dict:
-        """Atomically decrement available_tickets only if event is active and stock >= quantity."""
-        t0 = time.perf_counter()
-        with self._lock:
-            conn = self._connect()
-            try:
-                conn.execute("BEGIN IMMEDIATE;")
-                row = conn.execute("SELECT data FROM events WHERE event_id = ?", (event_id,)).fetchone()
-                if not row:
-                    conn.rollback()
-                    metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000, conditional_failed=True)
-                    raise ConditionalCheckFailedError("Event not found.")
-
-                event = json.loads(row["data"])
-                if event.get("status") != "published":
-                    conn.rollback()
-                    metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000, conditional_failed=True)
-                    raise ConditionalCheckFailedError("Event is not open for ticket booking.")
-
-                tiers = event.get("tiers", {})
-                if tier not in tiers:
-                    conn.rollback()
-                    metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000, conditional_failed=True)
-                    raise ConditionalCheckFailedError(f"Invalid ticket tier: {tier}")
-
-                tier_info = tiers[tier]
-                if int(event["available_tickets"]) < quantity or int(tier_info["available"]) < quantity:
-                    conn.rollback()
-                    metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000, conditional_failed=True)
-                    raise ConditionalCheckFailedError("Insufficient ticket inventory remaining.")
-
-                event["available_tickets"] = int(event["available_tickets"]) - quantity
-                tier_info["available"] = int(tier_info["available"]) - quantity
-                event["tickets_sold"] = int(event.get("tickets_sold", 0)) + quantity
-                event["revenue"] = round(float(event.get("revenue", 0.0)) + float(tier_info["price"]) * quantity, 2)
-                event["updated_at"] = _now_iso()
-
-                conn.execute(
-                    "UPDATE events SET available_tickets = ?, data = ? WHERE event_id = ?",
-                    (event["available_tickets"], json.dumps(event), event_id),
-                )
-                conn.commit()
-                metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
-                return event
-            finally:
-                conn.close()
-
-    def release_tickets_atomically(self, event_id: str, quantity: int, tier: str, refund_amount: float) -> dict | None:
-        """Atomically restore tickets when a booking is cancelled."""
-        t0 = time.perf_counter()
-        with self._lock:
-            conn = self._connect()
-            try:
-                conn.execute("BEGIN IMMEDIATE;")
-                row = conn.execute("SELECT data FROM events WHERE event_id = ?", (event_id,)).fetchone()
-                if not row:
-                    conn.rollback()
-                    return None
-                event = json.loads(row["data"])
-                event["available_tickets"] = min(
-                    int(event["total_capacity"]),
-                    int(event["available_tickets"]) + quantity,
-                )
-                if tier in event.get("tiers", {}):
-                    t_info = event["tiers"][tier]
-                    t_info["available"] = min(int(t_info["capacity"]), int(t_info["available"]) + quantity)
-                event["tickets_sold"] = max(0, int(event.get("tickets_sold", 0)) - quantity)
-                event["revenue"] = round(max(0.0, float(event.get("revenue", 0.0)) - refund_amount), 2)
-                event["updated_at"] = _now_iso()
-
-                conn.execute(
-                    "UPDATE events SET available_tickets = ?, data = ? WHERE event_id = ?",
-                    (event["available_tickets"], json.dumps(event), event_id),
-                )
-                conn.commit()
-                metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
-                return event
-            finally:
-                conn.close()
-
-    # --- Bookings ---
-    def create_booking(self, booking: dict) -> dict:
-        t0 = time.perf_counter()
-        with self._lock:
-            conn = self._connect()
-            try:
-                conn.execute(
-                    "INSERT INTO bookings (booking_id, user_id, event_id, booking_code, data) VALUES (?, ?, ?, ?, ?)",
-                    (
-                        booking["booking_id"],
-                        booking["user_id"],
-                        booking["event_id"],
-                        booking["booking_code"],
-                        json.dumps(booking),
-                    ),
-                )
-                conn.commit()
-                metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
-                return booking
-            finally:
-                conn.close()
-
-    def get_booking(self, booking_id: str) -> dict | None:
-        t0 = time.perf_counter()
-        with self._lock:
-            conn = self._connect()
-            try:
-                row = conn.execute("SELECT data FROM bookings WHERE booking_id = ?", (booking_id,)).fetchone()
-                metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
-                return json.loads(row["data"]) if row else None
-            finally:
-                conn.close()
-
-    def get_booking_by_code(self, booking_code: str) -> dict | None:
-        t0 = time.perf_counter()
-        with self._lock:
-            conn = self._connect()
-            try:
-                row = conn.execute("SELECT data FROM bookings WHERE booking_code = ?", (booking_code.upper(),)).fetchone()
-                metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
-                return json.loads(row["data"]) if row else None
-            finally:
-                conn.close()
-
-    def list_bookings(self, user_id: str | None = None, event_id: str | None = None) -> list[dict]:
-        t0 = time.perf_counter()
-        with self._lock:
-            conn = self._connect()
-            try:
-                if user_id:
-                    rows = conn.execute("SELECT data FROM bookings WHERE user_id = ?", (user_id,)).fetchall()
-                elif event_id:
-                    rows = conn.execute("SELECT data FROM bookings WHERE event_id = ?", (event_id,)).fetchall()
-                else:
-                    rows = conn.execute("SELECT data FROM bookings").fetchall()
-                metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
-                bookings = [json.loads(r["data"]) for r in rows]
-                bookings.sort(key=lambda b: b.get("created_at", ""), reverse=True)
-                return bookings
-            finally:
-                conn.close()
-
-    def update_booking(self, booking_id: str, updates: dict) -> dict | None:
-        t0 = time.perf_counter()
-        with self._lock:
-            conn = self._connect()
-            try:
-                row = conn.execute("SELECT data FROM bookings WHERE booking_id = ?", (booking_id,)).fetchone()
-                if not row:
-                    return None
-                booking = json.loads(row["data"])
-                booking.update(updates)
-                booking["updated_at"] = _now_iso()
-                conn.execute("UPDATE bookings SET data = ? WHERE booking_id = ?", (json.dumps(booking), booking_id))
-                conn.commit()
-                metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
-                return booking
-            finally:
-                conn.close()
-
-    # --- Audit Logs & SNS ---
-    def write_audit_log(self, entry: dict) -> dict:
-        t0 = time.perf_counter()
-        with self._lock:
-            conn = self._connect()
-            try:
-                conn.execute(
-                    "INSERT INTO audit_logs (log_id, created_at, data) VALUES (?, ?, ?)",
-                    (entry["log_id"], entry["created_at"], json.dumps(entry)),
-                )
-                conn.commit()
-                metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
-                return entry
-            finally:
-                conn.close()
-
-    def list_audit_logs(self, limit: int = 50) -> list[dict]:
-        t0 = time.perf_counter()
-        with self._lock:
-            conn = self._connect()
-            try:
-                rows = conn.execute(
-                    "SELECT data FROM audit_logs ORDER BY created_at DESC LIMIT ?",
-                    (limit,),
-                ).fetchall()
-                metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
-                return [json.loads(r["data"]) for r in rows]
-            finally:
-                conn.close()
-
-    def publish_sns(self, topic_arn: str, subject: str, message: str, attributes: dict | None = None) -> dict:
-        msg_id = str(uuid.uuid4())
-        payload = {
-            "message_id": msg_id,
-            "topic_arn": topic_arn or "arn:aws:sns:local:000000000000:SportSphere-Local-Topic",
-            "subject": subject[:100],
-            "message": message,
-            "attributes": attributes or {},
-            "published_at": _now_iso(),
-            "delivery_mode": "local_simulator",
-        }
-        with self._lock:
-            conn = self._connect()
-            try:
-                conn.execute(
-                    "INSERT INTO sns_messages (message_id, topic_arn, subject, message, attributes, published_at) VALUES (?, ?, ?, ?, ?, ?)",
-                    (
-                        payload["message_id"],
-                        payload["topic_arn"],
-                        payload["subject"],
-                        payload["message"],
-                        json.dumps(payload["attributes"]),
-                        payload["published_at"],
-                    ),
-                )
-                conn.commit()
-            finally:
-                conn.close()
-        metrics_collector.record_sns_publish()
-        return payload
-
-    def list_sns_messages(self, limit: int = 50) -> list[dict]:
-        with self._lock:
-            conn = self._connect()
-            try:
-                rows = conn.execute(
-                    "SELECT * FROM sns_messages ORDER BY published_at DESC LIMIT ?",
-                    (limit,),
-                ).fetchall()
-                return [
-                    {
-                        "message_id": r["message_id"],
-                        "topic_arn": r["topic_arn"],
-                        "subject": r["subject"],
-                        "message": r["message"],
-                        "attributes": json.loads(r["attributes"]),
-                        "published_at": r["published_at"],
-                        "delivery_mode": "local_simulator",
-                    }
-                    for r in rows
-                ]
-            finally:
-                conn.close()
+            os.environ.setdefault("AWS_ACCESS_KEY_ID", "testing")
+            os.environ.setdefault("AWS_SECRET_ACCESS_KEY", "testing")
+            os.environ.setdefault("AWS_SECURITY_TOKEN", "testing")
+            os.environ.setdefault("AWS_SESSION_TOKEN", "testing")
+            _MOCK_INSTANCE = mock_aws()
+            _MOCK_INSTANCE.start()
 
 
-class Boto3CloudBackend:
-    """Production AWS backend powered by Boto3 Amazon DynamoDB and Amazon SNS."""
+def reset_moto_state() -> None:
+    """Reset Moto mock state (primarily used between isolated unit tests)."""
+    global _MOCK_INSTANCE
+    with _MOCK_LOCK:
+        if _MOCK_INSTANCE is not None:
+            _MOCK_INSTANCE.stop()
+            _MOCK_INSTANCE = None
+
+
+def provision_aws_resources(
+    dynamodb_client,
+    sns_client,
+    users_table: str,
+    events_table: str,
+    bookings_table: str,
+    sns_topic_name: str = "SportSphere-Alerts",
+) -> str:
+    """Create the 3 DynamoDB tables (with GSIs) and SNS topic if they do not exist."""
+    existing = set(dynamodb_client.list_tables().get("TableNames", []))
+    table_specs = [
+        {
+            "TableName": users_table,
+            "KeySchema": [{"AttributeName": "user_id", "KeyType": "HASH"}],
+            "AttributeDefinitions": [
+                {"AttributeName": "user_id", "AttributeType": "S"},
+                {"AttributeName": "email", "AttributeType": "S"},
+            ],
+            "GlobalSecondaryIndexes": [
+                {
+                    "IndexName": "email-index",
+                    "KeySchema": [{"AttributeName": "email", "KeyType": "HASH"}],
+                    "Projection": {"ProjectionType": "ALL"},
+                }
+            ],
+        },
+        {
+            "TableName": events_table,
+            "KeySchema": [{"AttributeName": "event_id", "KeyType": "HASH"}],
+            "AttributeDefinitions": [
+                {"AttributeName": "event_id", "AttributeType": "S"},
+                {"AttributeName": "organizer_id", "AttributeType": "S"},
+            ],
+            "GlobalSecondaryIndexes": [
+                {
+                    "IndexName": "organizer-index",
+                    "KeySchema": [{"AttributeName": "organizer_id", "KeyType": "HASH"}],
+                    "Projection": {"ProjectionType": "ALL"},
+                }
+            ],
+        },
+        {
+            "TableName": bookings_table,
+            "KeySchema": [{"AttributeName": "booking_id", "KeyType": "HASH"}],
+            "AttributeDefinitions": [
+                {"AttributeName": "booking_id", "AttributeType": "S"},
+                {"AttributeName": "user_id", "AttributeType": "S"},
+                {"AttributeName": "event_id", "AttributeType": "S"},
+            ],
+            "GlobalSecondaryIndexes": [
+                {
+                    "IndexName": "user-index",
+                    "KeySchema": [{"AttributeName": "user_id", "KeyType": "HASH"}],
+                    "Projection": {"ProjectionType": "ALL"},
+                },
+                {
+                    "IndexName": "event-index",
+                    "KeySchema": [{"AttributeName": "event_id", "KeyType": "HASH"}],
+                    "Projection": {"ProjectionType": "ALL"},
+                },
+            ],
+        },
+    ]
+
+    for spec in table_specs:
+        if spec["TableName"] not in existing:
+            dynamodb_client.create_table(**spec, BillingMode="PAY_PER_REQUEST")
+            waiter = dynamodb_client.get_waiter("table_exists")
+            waiter.wait(TableName=spec["TableName"])
+
+    topic_resp = sns_client.create_topic(Name=sns_topic_name)
+    return topic_resp["TopicArn"]
+
+
+class SportSphereAWSClient:
+    """Unified Boto3 client for Amazon DynamoDB and Amazon SNS (Live AWS or Moto Mock)."""
 
     def __init__(self, config: dict):
-        import boto3
-        from botocore.exceptions import ClientError
+        self.use_local_mock = bool(config.get("USE_LOCAL_MOCK", True))
+        self.region = config.get("AWS_REGION", "us-east-1")
+        self.users_table_name = config.get("DYNAMODB_USERS_TABLE", "SportSphere_Users")
+        self.events_table_name = config.get("DYNAMODB_EVENTS_TABLE", "SportSphere_Events")
+        self.bookings_table_name = config.get("DYNAMODB_BOOKINGS_TABLE", "SportSphere_Bookings")
+        self.sns_topic_name = config.get("SNS_TOPIC_NAME", "SportSphere-Alerts")
+        self.sns_topic_arn = config.get("SNS_TOPIC_ARN", "")
 
-        self._ClientError = ClientError
-        region = config.get("AWS_REGION", "us-east-1")
-        endpoint_url = config.get("DYNAMODB_ENDPOINT_URL")
+        # Moto's in-memory Python store requires process-local synchronization under high concurrency;
+        # real DynamoDB handles atomicity server-side with zero Python locking.
+        self._mock_op_lock = threading.RLock() if self.use_local_mock else None
 
-        self.dynamodb = boto3.resource("dynamodb", region_name=region, endpoint_url=endpoint_url)
-        self.sns = boto3.client("sns", region_name=region)
-        self.sns_topic_arn = config.get("SNS_BOOKING_TOPIC_ARN", "")
+        if self.use_local_mock:
+            ensure_moto_started()
 
-        self.users_table = self.dynamodb.Table(config["DYNAMODB_USERS_TABLE"])
-        self.events_table = self.dynamodb.Table(config["DYNAMODB_EVENTS_TABLE"])
-        self.bookings_table = self.dynamodb.Table(config["DYNAMODB_BOOKINGS_TABLE"])
-        self.audit_table = self.dynamodb.Table(config["DYNAMODB_AUDIT_TABLE"])
+        boto_kwargs = {"region_name": self.region}
+        if not self.use_local_mock:
+            if config.get("AWS_ACCESS_KEY_ID") and config.get("AWS_SECRET_ACCESS_KEY"):
+                boto_kwargs["aws_access_key_id"] = config["AWS_ACCESS_KEY_ID"]
+                boto_kwargs["aws_secret_access_key"] = config["AWS_SECRET_ACCESS_KEY"]
+
+        self.dynamodb = boto3.resource("dynamodb", **boto_kwargs)
+        self.dynamodb_client = self.dynamodb.meta.client
+        self.sns = boto3.client("sns", **boto_kwargs)
+
+        if self.use_local_mock:
+            with self._guard():
+                arn = provision_aws_resources(
+                    self.dynamodb_client,
+                    self.sns,
+                    self.users_table_name,
+                    self.events_table_name,
+                    self.bookings_table_name,
+                    self.sns_topic_name,
+                )
+                if not self.sns_topic_arn:
+                    self.sns_topic_arn = arn
+
+        self.users_table = self.dynamodb.Table(self.users_table_name)
+        self.events_table = self.dynamodb.Table(self.events_table_name)
+        self.bookings_table = self.dynamodb.Table(self.bookings_table_name)
+
         self._sns_history: list[dict] = []
         self._sns_lock = threading.Lock()
 
+    def _guard(self):
+        return self._mock_op_lock if self._mock_op_lock is not None else nullcontext()
+
     # --- Users ---
     def get_user_by_email(self, email: str) -> dict | None:
-        from boto3.dynamodb.conditions import Key
-
         t0 = time.perf_counter()
-        resp = self.users_table.query(
-            IndexName="email-index",
-            KeyConditionExpression=Key("email").eq(email.lower()),
-        )
+        with self._guard():
+            resp = self.users_table.query(
+                IndexName="email-index",
+                KeyConditionExpression=Key("email").eq(email.strip().lower()),
+            )
         metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
         items = resp.get("Items", [])
         return _from_dynamo(items[0]) if items else None
 
     def get_user_by_id(self, user_id: str) -> dict | None:
         t0 = time.perf_counter()
-        resp = self.users_table.get_item(Key={"user_id": user_id})
+        with self._guard():
+            resp = self.users_table.get_item(Key={"user_id": user_id})
         metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
         item = resp.get("Item")
         return _from_dynamo(item) if item else None
 
     def create_user(self, user: dict) -> dict:
         t0 = time.perf_counter()
-        existing = self.get_user_by_email(user["email"])
-        if existing:
-            metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000, conditional_failed=True)
-            raise DuplicateRecordError("Email already registered.")
-        item = _to_dynamo({**user, "email": user["email"].lower()})
-        try:
-            self.users_table.put_item(
-                Item=item,
-                ConditionExpression="attribute_not_exists(user_id)",
-            )
-            metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
-            return user
-        except self._ClientError as exc:
-            if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+        with self._guard():
+            existing = self.get_user_by_email(user["email"])
+            if existing:
                 metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000, conditional_failed=True)
-                raise DuplicateRecordError("User already exists.") from exc
-            raise
+                raise DuplicateRecordError("An account with this email already exists.")
+            item = _to_dynamo({**user, "email": user["email"].strip().lower()})
+            try:
+                self.users_table.put_item(
+                    Item=item,
+                    ConditionExpression="attribute_not_exists(user_id)",
+                )
+            except ClientError as exc:
+                if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+                    metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000, conditional_failed=True)
+                    raise DuplicateRecordError("User already exists.") from exc
+                raise
+        metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
+        return user
 
     def list_users(self) -> list[dict]:
         t0 = time.perf_counter()
-        resp = self.users_table.scan()
+        with self._guard():
+            resp = self.users_table.scan()
         metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
         users = [_from_dynamo(i) for i in resp.get("Items", [])]
         users.sort(key=lambda u: u.get("created_at", ""), reverse=True)
         return users
 
     def update_user(self, user_id: str, updates: dict) -> dict | None:
-        user = self.get_user_by_id(user_id)
-        if not user:
-            return None
-        user.update(updates)
         t0 = time.perf_counter()
-        self.users_table.put_item(Item=_to_dynamo(user))
+        with self._guard():
+            user = self.get_user_by_id(user_id)
+            if not user:
+                return None
+            user.update(updates)
+            self.users_table.put_item(Item=_to_dynamo(user))
         metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
         return user
 
     # --- Events ---
     def create_event(self, event: dict) -> dict:
         t0 = time.perf_counter()
-        self.events_table.put_item(Item=_to_dynamo(event))
+        with self._guard():
+            self.events_table.put_item(Item=_to_dynamo(event))
         metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
         return event
 
     def get_event(self, event_id: str) -> dict | None:
         t0 = time.perf_counter()
-        resp = self.events_table.get_item(Key={"event_id": event_id})
+        with self._guard():
+            resp = self.events_table.get_item(Key={"event_id": event_id})
         metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
         item = resp.get("Item")
         return _from_dynamo(item) if item else None
 
     def list_events(self, organizer_id: str | None = None) -> list[dict]:
-        from boto3.dynamodb.conditions import Key
-
         t0 = time.perf_counter()
-        if organizer_id:
-            resp = self.events_table.query(
-                IndexName="organizer-index",
-                KeyConditionExpression=Key("organizer_id").eq(organizer_id),
-            )
-        else:
-            resp = self.events_table.scan()
+        with self._guard():
+            if organizer_id:
+                resp = self.events_table.query(
+                    IndexName="organizer-index",
+                    KeyConditionExpression=Key("organizer_id").eq(organizer_id),
+                )
+            else:
+                resp = self.events_table.scan()
         metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
         events = [_from_dynamo(i) for i in resp.get("Items", [])]
         events.sort(key=lambda e: e.get("event_date", ""))
         return events
 
     def update_event(self, event_id: str, updates: dict) -> dict | None:
-        event = self.get_event(event_id)
-        if not event:
-            return None
-        event.update(updates)
-        event["updated_at"] = _now_iso()
         t0 = time.perf_counter()
-        self.events_table.put_item(Item=_to_dynamo(event))
+        with self._guard():
+            event = self.get_event(event_id)
+            if not event:
+                return None
+            event.update(updates)
+            event["updated_at"] = _now_iso()
+            self.events_table.put_item(Item=_to_dynamo(event))
         metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
         return event
 
-    def reserve_tickets_atomically(self, event_id: str, quantity: int, tier: str) -> dict:
-        """Use DynamoDB ConditionExpression to atomically decrement tier & total inventory."""
+    def reserve_seats_atomically(self, event_id: str, quantity: int, tier: str) -> dict:
+        """Atomically decrement available_seats & tier availability via DynamoDB ConditionExpression."""
         t0 = time.perf_counter()
-        event = self.get_event(event_id)
-        if not event:
-            raise ConditionalCheckFailedError("Event not found.")
-        if tier not in event.get("tiers", {}):
-            raise ConditionalCheckFailedError(f"Invalid ticket tier: {tier}")
-
-        unit_price = Decimal(str(event["tiers"][tier]["price"]))
-        total_delta = unit_price * Decimal(str(quantity))
-
-        try:
-            resp = self.events_table.update_item(
-                Key={"event_id": event_id},
-                UpdateExpression=(
-                    "SET available_tickets = available_tickets - :qty, "
-                    "tiers.#tier.#avail = tiers.#tier.#avail - :qty, "
-                    "tickets_sold = tickets_sold + :qty, "
-                    "revenue = revenue + :rev, "
-                    "updated_at = :now"
-                ),
-                ConditionExpression=(
-                    "#st = :published AND available_tickets >= :qty AND tiers.#tier.#avail >= :qty"
-                ),
-                ExpressionAttributeNames={
-                    "#st": "status",
-                    "#tier": tier,
-                    "#avail": "available",
-                },
-                ExpressionAttributeValues={
-                    ":qty": quantity,
-                    ":rev": total_delta,
-                    ":published": "published",
-                    ":now": _now_iso(),
-                },
-                ReturnValues="ALL_NEW",
-            )
-            metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
-            return _from_dynamo(resp["Attributes"])
-        except self._ClientError as exc:
-            if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+        with self._guard():
+            event = self.get_event(event_id)
+            if not event:
                 metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000, conditional_failed=True)
-                raise ConditionalCheckFailedError("Event is unavailable or insufficient tickets left.") from exc
-            raise
+                raise ConditionalCheckFailedError("Event not found.")
+            if tier not in event.get("tiers", {}):
+                metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000, conditional_failed=True)
+                raise ConditionalCheckFailedError(f"Invalid ticket tier: {tier}")
 
-    def release_tickets_atomically(self, event_id: str, quantity: int, tier: str, refund_amount: float) -> dict | None:
+            unit_price = Decimal(str(event["tiers"][tier]["price"]))
+            total_delta = unit_price * Decimal(str(quantity))
+
+            try:
+                resp = self.events_table.update_item(
+                    Key={"event_id": event_id},
+                    UpdateExpression=(
+                        "SET available_seats = available_seats - :qty, "
+                        "tiers.#tier.#avail = tiers.#tier.#avail - :qty, "
+                        "tickets_sold = tickets_sold + :qty, "
+                        "revenue = revenue + :rev, "
+                        "updated_at = :now"
+                    ),
+                    ConditionExpression=(
+                        "#st = :approved AND available_seats >= :qty AND tiers.#tier.#avail >= :qty"
+                    ),
+                    ExpressionAttributeNames={
+                        "#st": "status",
+                        "#tier": tier,
+                        "#avail": "available",
+                    },
+                    ExpressionAttributeValues={
+                        ":qty": quantity,
+                        ":rev": total_delta,
+                        ":approved": "approved",
+                        ":now": _now_iso(),
+                    },
+                    ReturnValues="ALL_NEW",
+                )
+            except ClientError as exc:
+                if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+                    metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000, conditional_failed=True)
+                    raise ConditionalCheckFailedError("Seats sold out or event not open for booking.") from exc
+                raise
+
+        metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
+        return _from_dynamo(resp["Attributes"])
+
+    def release_seats_atomically(self, event_id: str, quantity: int, tier: str, refund_amount: float) -> dict | None:
+        """Atomically restore seats when a booking is cancelled."""
         t0 = time.perf_counter()
-        try:
-            resp = self.events_table.update_item(
-                Key={"event_id": event_id},
-                UpdateExpression=(
-                    "SET available_tickets = available_tickets + :qty, "
-                    "tiers.#tier.#avail = tiers.#tier.#avail + :qty, "
-                    "tickets_sold = tickets_sold - :qty, "
-                    "revenue = revenue - :rev, "
-                    "updated_at = :now"
-                ),
-                ExpressionAttributeNames={"#tier": tier, "#avail": "available"},
-                ExpressionAttributeValues={
-                    ":qty": quantity,
-                    ":rev": Decimal(str(refund_amount)),
-                    ":now": _now_iso(),
-                },
-                ReturnValues="ALL_NEW",
-            )
-            metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
-            return _from_dynamo(resp["Attributes"])
-        except self._ClientError:
-            return None
+        with self._guard():
+            try:
+                resp = self.events_table.update_item(
+                    Key={"event_id": event_id},
+                    UpdateExpression=(
+                        "SET available_seats = available_seats + :qty, "
+                        "tiers.#tier.#avail = tiers.#tier.#avail + :qty, "
+                        "tickets_sold = tickets_sold - :qty, "
+                        "revenue = revenue - :rev, "
+                        "updated_at = :now"
+                    ),
+                    ExpressionAttributeNames={"#tier": tier, "#avail": "available"},
+                    ExpressionAttributeValues={
+                        ":qty": quantity,
+                        ":rev": Decimal(str(refund_amount)),
+                        ":now": _now_iso(),
+                    },
+                    ReturnValues="ALL_NEW",
+                )
+            except ClientError:
+                return None
+        metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
+        return _from_dynamo(resp["Attributes"])
 
     # --- Bookings ---
     def create_booking(self, booking: dict) -> dict:
         t0 = time.perf_counter()
-        self.bookings_table.put_item(Item=_to_dynamo(booking))
+        with self._guard():
+            self.bookings_table.put_item(Item=_to_dynamo(booking))
         metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
         return booking
 
     def get_booking(self, booking_id: str) -> dict | None:
         t0 = time.perf_counter()
-        resp = self.bookings_table.get_item(Key={"booking_id": booking_id})
+        with self._guard():
+            resp = self.bookings_table.get_item(Key={"booking_id": booking_id})
         metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
         item = resp.get("Item")
         return _from_dynamo(item) if item else None
 
-    def get_booking_by_code(self, booking_code: str) -> dict | None:
-        from boto3.dynamodb.conditions import Attr
-
-        t0 = time.perf_counter()
-        resp = self.bookings_table.scan(FilterExpression=Attr("booking_code").eq(booking_code.upper()))
-        metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
-        items = resp.get("Items", [])
-        return _from_dynamo(items[0]) if items else None
-
     def list_bookings(self, user_id: str | None = None, event_id: str | None = None) -> list[dict]:
-        from boto3.dynamodb.conditions import Key
-
         t0 = time.perf_counter()
-        if user_id:
-            resp = self.bookings_table.query(
-                IndexName="user-index",
-                KeyConditionExpression=Key("user_id").eq(user_id),
-            )
-        elif event_id:
-            resp = self.bookings_table.query(
-                IndexName="event-index",
-                KeyConditionExpression=Key("event_id").eq(event_id),
-            )
-        else:
-            resp = self.bookings_table.scan()
+        with self._guard():
+            if user_id:
+                resp = self.bookings_table.query(
+                    IndexName="user-index",
+                    KeyConditionExpression=Key("user_id").eq(user_id),
+                )
+            elif event_id:
+                resp = self.bookings_table.query(
+                    IndexName="event-index",
+                    KeyConditionExpression=Key("event_id").eq(event_id),
+                )
+            else:
+                resp = self.bookings_table.scan()
         metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
         bookings = [_from_dynamo(i) for i in resp.get("Items", [])]
         bookings.sort(key=lambda b: b.get("created_at", ""), reverse=True)
         return bookings
 
     def update_booking(self, booking_id: str, updates: dict) -> dict | None:
-        booking = self.get_booking(booking_id)
-        if not booking:
-            return None
-        booking.update(updates)
-        booking["updated_at"] = _now_iso()
         t0 = time.perf_counter()
-        self.bookings_table.put_item(Item=_to_dynamo(booking))
+        with self._guard():
+            booking = self.get_booking(booking_id)
+            if not booking:
+                return None
+            booking.update(updates)
+            booking["updated_at"] = _now_iso()
+            self.bookings_table.put_item(Item=_to_dynamo(booking))
         metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
         return booking
 
-    # --- Audit Logs & SNS ---
-    def write_audit_log(self, entry: dict) -> dict:
-        t0 = time.perf_counter()
-        self.audit_table.put_item(Item=_to_dynamo(entry))
-        metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
-        return entry
-
-    def list_audit_logs(self, limit: int = 50) -> list[dict]:
-        t0 = time.perf_counter()
-        resp = self.audit_table.scan(Limit=limit)
-        metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
-        items = [_from_dynamo(i) for i in resp.get("Items", [])]
-        items.sort(key=lambda i: i.get("created_at", ""), reverse=True)
-        return items[:limit]
-
-    def publish_sns(self, topic_arn: str, subject: str, message: str, attributes: dict | None = None) -> dict:
-        arn = topic_arn or self.sns_topic_arn
-        sns_attrs = {
-            k: {"DataType": "String", "StringValue": str(v)}
-            for k, v in (attributes or {}).items()
-        }
-        msg_id = "aws-sns-skipped"
+    # --- SNS Alerts ---
+    def publish_sns(self, subject: str, message: str, attributes: dict | None = None) -> dict:
+        msg_id = "sns-unconfigured"
+        status = "skipped"
+        arn = self.sns_topic_arn
         if arn:
-            resp = self.sns.publish(
-                TopicArn=arn,
-                Subject=subject[:100],
-                Message=message,
-                MessageAttributes=sns_attrs,
-            )
-            msg_id = resp.get("MessageId", "unknown")
-
-        record = {
-            "message_id": msg_id,
-            "topic_arn": arn or "unconfigured",
-            "subject": subject[:100],
-            "message": message,
-            "attributes": attributes or {},
-            "published_at": _now_iso(),
-            "delivery_mode": "aws_sns",
-        }
-        with self._sns_lock:
-            self._sns_history.insert(0, record)
-            self._sns_history = self._sns_history[:100]
-        metrics_collector.record_sns_publish()
-        return record
-
-    def list_sns_messages(self, limit: int = 50) -> list[dict]:
-        with self._sns_lock:
-            return list(self._sns_history[:limit])
-
-
-class PostgresCloudBackend:
-    """Render PostgreSQL backend with ACID row-level locking for zero-oversell bookings."""
-
-    def __init__(self, database_url: str, sns_topic_arn: str = "", aws_region: str = "us-east-1"):
-        if not database_url:
-            raise ValueError("DATABASE_URL is required when STORAGE_BACKEND=postgres.")
-        if database_url.startswith("postgres://"):
-            database_url = database_url.replace("postgres://", "postgresql://", 1)
-        self.database_url = database_url
-        self.sns_topic_arn = sns_topic_arn
-        self.aws_region = aws_region
-
-        try:
-            import psycopg2
-            import psycopg2.extras
-
-            self._driver = "psycopg2"
-            self._psycopg2 = psycopg2
-            self._integrity_err = psycopg2.IntegrityError
-        except ImportError:
-            import psycopg
-
-            self._driver = "psycopg"
-            self._psycopg = psycopg
-            self._integrity_err = psycopg.errors.UniqueViolation
-
-        self._init_schema()
-
-    def _connect(self):
-        if self._driver == "psycopg2":
-            return self._psycopg2.connect(self.database_url)
-        return self._psycopg.connect(self.database_url)
-
-    def _init_schema(self) -> None:
-        ddl = """
-        CREATE TABLE IF NOT EXISTS sportsphere_users (
-            user_id TEXT PRIMARY KEY,
-            email TEXT UNIQUE NOT NULL,
-            data JSONB NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS sportsphere_events (
-            event_id TEXT PRIMARY KEY,
-            organizer_id TEXT NOT NULL,
-            status TEXT NOT NULL,
-            available_tickets INTEGER NOT NULL,
-            data JSONB NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS idx_events_organizer ON sportsphere_events (organizer_id);
-        CREATE TABLE IF NOT EXISTS sportsphere_bookings (
-            booking_id TEXT PRIMARY KEY,
-            user_id TEXT NOT NULL,
-            event_id TEXT NOT NULL,
-            booking_code TEXT UNIQUE NOT NULL,
-            data JSONB NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS idx_bookings_user ON sportsphere_bookings (user_id);
-        CREATE INDEX IF NOT EXISTS idx_bookings_event ON sportsphere_bookings (event_id);
-        CREATE TABLE IF NOT EXISTS sportsphere_audit_logs (
-            log_id TEXT PRIMARY KEY,
-            created_at TEXT NOT NULL,
-            data JSONB NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS sportsphere_sns_messages (
-            message_id TEXT PRIMARY KEY,
-            topic_arn TEXT NOT NULL,
-            subject TEXT NOT NULL,
-            message TEXT NOT NULL,
-            attributes JSONB NOT NULL,
-            published_at TEXT NOT NULL
-        );
-        """
-        with self._connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute(ddl)
-            conn.commit()
-
-    @staticmethod
-    def _decode(val) -> dict:
-        return val if isinstance(val, dict) else json.loads(val)
-
-    # --- Users ---
-    def get_user_by_email(self, email: str) -> dict | None:
-        t0 = time.perf_counter()
-        with self._connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT data FROM sportsphere_users WHERE email = %s", (email.lower(),))
-                row = cur.fetchone()
-        metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
-        return self._decode(row[0]) if row else None
-
-    def get_user_by_id(self, user_id: str) -> dict | None:
-        t0 = time.perf_counter()
-        with self._connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT data FROM sportsphere_users WHERE user_id = %s", (user_id,))
-                row = cur.fetchone()
-        metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
-        return self._decode(row[0]) if row else None
-
-    def create_user(self, user: dict) -> dict:
-        t0 = time.perf_counter()
-        try:
-            with self._connect() as conn:
-                with conn.cursor() as cur:
-                    cur.execute(
-                        "INSERT INTO sportsphere_users (user_id, email, data) VALUES (%s, %s, %s::jsonb)",
-                        (user["user_id"], user["email"].lower(), json.dumps(user)),
-                    )
-                conn.commit()
-            metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
-            return user
-        except self._integrity_err as exc:
-            metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000, conditional_failed=True)
-            raise DuplicateRecordError("Email already registered.") from exc
-
-    def list_users(self) -> list[dict]:
-        t0 = time.perf_counter()
-        with self._connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT data FROM sportsphere_users")
-                rows = cur.fetchall()
-        metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
-        users = [self._decode(r[0]) for r in rows]
-        users.sort(key=lambda u: u.get("created_at", ""), reverse=True)
-        return users
-
-    def update_user(self, user_id: str, updates: dict) -> dict | None:
-        t0 = time.perf_counter()
-        with self._connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT data FROM sportsphere_users WHERE user_id = %s FOR UPDATE", (user_id,))
-                row = cur.fetchone()
-                if not row:
-                    return None
-                user = self._decode(row[0])
-                user.update(updates)
-                cur.execute(
-                    "UPDATE sportsphere_users SET data = %s::jsonb WHERE user_id = %s",
-                    (json.dumps(user), user_id),
-                )
-            conn.commit()
-        metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
-        return user
-
-    # --- Events ---
-    def create_event(self, event: dict) -> dict:
-        t0 = time.perf_counter()
-        with self._connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "INSERT INTO sportsphere_events (event_id, organizer_id, status, available_tickets, data) VALUES (%s, %s, %s, %s, %s::jsonb)",
-                    (
-                        event["event_id"],
-                        event["organizer_id"],
-                        event["status"],
-                        int(event["available_tickets"]),
-                        json.dumps(event),
-                    ),
-                )
-            conn.commit()
-        metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
-        return event
-
-    def get_event(self, event_id: str) -> dict | None:
-        t0 = time.perf_counter()
-        with self._connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT data FROM sportsphere_events WHERE event_id = %s", (event_id,))
-                row = cur.fetchone()
-        metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
-        return self._decode(row[0]) if row else None
-
-    def list_events(self, organizer_id: str | None = None) -> list[dict]:
-        t0 = time.perf_counter()
-        with self._connect() as conn:
-            with conn.cursor() as cur:
-                if organizer_id:
-                    cur.execute("SELECT data FROM sportsphere_events WHERE organizer_id = %s", (organizer_id,))
-                else:
-                    cur.execute("SELECT data FROM sportsphere_events")
-                rows = cur.fetchall()
-        metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
-        events = [self._decode(r[0]) for r in rows]
-        events.sort(key=lambda e: e.get("event_date", ""))
-        return events
-
-    def update_event(self, event_id: str, updates: dict) -> dict | None:
-        t0 = time.perf_counter()
-        with self._connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT data FROM sportsphere_events WHERE event_id = %s FOR UPDATE", (event_id,))
-                row = cur.fetchone()
-                if not row:
-                    return None
-                event = self._decode(row[0])
-                event.update(updates)
-                event["updated_at"] = _now_iso()
-                cur.execute(
-                    "UPDATE sportsphere_events SET status = %s, available_tickets = %s, data = %s::jsonb WHERE event_id = %s",
-                    (event["status"], int(event["available_tickets"]), json.dumps(event), event_id),
-                )
-            conn.commit()
-        metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
-        return event
-
-    def reserve_tickets_atomically(self, event_id: str, quantity: int, tier: str) -> dict:
-        t0 = time.perf_counter()
-        with self._connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT data FROM sportsphere_events WHERE event_id = %s FOR UPDATE", (event_id,))
-                row = cur.fetchone()
-                if not row:
-                    conn.rollback()
-                    metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000, conditional_failed=True)
-                    raise ConditionalCheckFailedError("Event not found.")
-
-                event = self._decode(row[0])
-                if event.get("status") != "published":
-                    conn.rollback()
-                    metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000, conditional_failed=True)
-                    raise ConditionalCheckFailedError("Event is not open for ticket booking.")
-
-                tiers = event.get("tiers", {})
-                if tier not in tiers:
-                    conn.rollback()
-                    metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000, conditional_failed=True)
-                    raise ConditionalCheckFailedError(f"Invalid ticket tier: {tier}")
-
-                tier_info = tiers[tier]
-                if int(event["available_tickets"]) < quantity or int(tier_info["available"]) < quantity:
-                    conn.rollback()
-                    metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000, conditional_failed=True)
-                    raise ConditionalCheckFailedError("Insufficient ticket inventory remaining.")
-
-                event["available_tickets"] = int(event["available_tickets"]) - quantity
-                tier_info["available"] = int(tier_info["available"]) - quantity
-                event["tickets_sold"] = int(event.get("tickets_sold", 0)) + quantity
-                event["revenue"] = round(float(event.get("revenue", 0.0)) + float(tier_info["price"]) * quantity, 2)
-                event["updated_at"] = _now_iso()
-
-                cur.execute(
-                    "UPDATE sportsphere_events SET available_tickets = %s, data = %s::jsonb WHERE event_id = %s",
-                    (event["available_tickets"], json.dumps(event), event_id),
-                )
-            conn.commit()
-        metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
-        return event
-
-    def release_tickets_atomically(self, event_id: str, quantity: int, tier: str, refund_amount: float) -> dict | None:
-        t0 = time.perf_counter()
-        with self._connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT data FROM sportsphere_events WHERE event_id = %s FOR UPDATE", (event_id,))
-                row = cur.fetchone()
-                if not row:
-                    conn.rollback()
-                    return None
-                event = self._decode(row[0])
-                event["available_tickets"] = min(
-                    int(event["total_capacity"]),
-                    int(event["available_tickets"]) + quantity,
-                )
-                if tier in event.get("tiers", {}):
-                    t_info = event["tiers"][tier]
-                    t_info["available"] = min(int(t_info["capacity"]), int(t_info["available"]) + quantity)
-                event["tickets_sold"] = max(0, int(event.get("tickets_sold", 0)) - quantity)
-                event["revenue"] = round(max(0.0, float(event.get("revenue", 0.0)) - refund_amount), 2)
-                event["updated_at"] = _now_iso()
-
-                cur.execute(
-                    "UPDATE sportsphere_events SET available_tickets = %s, data = %s::jsonb WHERE event_id = %s",
-                    (event["available_tickets"], json.dumps(event), event_id),
-                )
-            conn.commit()
-        metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
-        return event
-
-    # --- Bookings ---
-    def create_booking(self, booking: dict) -> dict:
-        t0 = time.perf_counter()
-        with self._connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "INSERT INTO sportsphere_bookings (booking_id, user_id, event_id, booking_code, data) VALUES (%s, %s, %s, %s, %s::jsonb)",
-                    (
-                        booking["booking_id"],
-                        booking["user_id"],
-                        booking["event_id"],
-                        booking["booking_code"],
-                        json.dumps(booking),
-                    ),
-                )
-            conn.commit()
-        metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
-        return booking
-
-    def get_booking(self, booking_id: str) -> dict | None:
-        t0 = time.perf_counter()
-        with self._connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT data FROM sportsphere_bookings WHERE booking_id = %s", (booking_id,))
-                row = cur.fetchone()
-        metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
-        return self._decode(row[0]) if row else None
-
-    def get_booking_by_code(self, booking_code: str) -> dict | None:
-        t0 = time.perf_counter()
-        with self._connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT data FROM sportsphere_bookings WHERE booking_code = %s", (booking_code.upper(),))
-                row = cur.fetchone()
-        metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
-        return self._decode(row[0]) if row else None
-
-    def list_bookings(self, user_id: str | None = None, event_id: str | None = None) -> list[dict]:
-        t0 = time.perf_counter()
-        with self._connect() as conn:
-            with conn.cursor() as cur:
-                if user_id:
-                    cur.execute("SELECT data FROM sportsphere_bookings WHERE user_id = %s", (user_id,))
-                elif event_id:
-                    cur.execute("SELECT data FROM sportsphere_bookings WHERE event_id = %s", (event_id,))
-                else:
-                    cur.execute("SELECT data FROM sportsphere_bookings")
-                rows = cur.fetchall()
-        metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
-        bookings = [self._decode(r[0]) for r in rows]
-        bookings.sort(key=lambda b: b.get("created_at", ""), reverse=True)
-        return bookings
-
-    def update_booking(self, booking_id: str, updates: dict) -> dict | None:
-        t0 = time.perf_counter()
-        with self._connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT data FROM sportsphere_bookings WHERE booking_id = %s FOR UPDATE", (booking_id,))
-                row = cur.fetchone()
-                if not row:
-                    return None
-                booking = self._decode(row[0])
-                booking.update(updates)
-                booking["updated_at"] = _now_iso()
-                cur.execute(
-                    "UPDATE sportsphere_bookings SET data = %s::jsonb WHERE booking_id = %s",
-                    (json.dumps(booking), booking_id),
-                )
-            conn.commit()
-        metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
-        return booking
-
-    # --- Audit Logs & SNS ---
-    def write_audit_log(self, entry: dict) -> dict:
-        t0 = time.perf_counter()
-        with self._connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "INSERT INTO sportsphere_audit_logs (log_id, created_at, data) VALUES (%s, %s, %s::jsonb)",
-                    (entry["log_id"], entry["created_at"], json.dumps(entry)),
-                )
-            conn.commit()
-        metrics_collector.record_db_op("write", (time.perf_counter() - t0) * 1000)
-        return entry
-
-    def list_audit_logs(self, limit: int = 50) -> list[dict]:
-        t0 = time.perf_counter()
-        with self._connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT data FROM sportsphere_audit_logs ORDER BY created_at DESC LIMIT %s",
-                    (limit,),
-                )
-                rows = cur.fetchall()
-        metrics_collector.record_db_op("read", (time.perf_counter() - t0) * 1000)
-        return [self._decode(r[0]) for r in rows]
-
-    def publish_sns(self, topic_arn: str, subject: str, message: str, attributes: dict | None = None) -> dict:
-        arn = topic_arn or self.sns_topic_arn
-        msg_id = str(uuid.uuid4())
-        delivery_mode = "render_postgres_broker"
-
-        if arn:
-            try:
-                import boto3
-
-                sns = boto3.client("sns", region_name=self.aws_region)
-                resp = sns.publish(
+            with self._guard():
+                resp = self.sns.publish(
                     TopicArn=arn,
                     Subject=subject[:100],
                     Message=message,
@@ -1191,68 +456,59 @@ class PostgresCloudBackend:
                         for k, v in (attributes or {}).items()
                     },
                 )
-                msg_id = resp.get("MessageId", msg_id)
-                delivery_mode = "aws_sns"
-            except Exception:
-                pass
+                msg_id = resp.get("MessageId", "unknown")
+                status = "published"
 
-        payload = {
+        entry = {
             "message_id": msg_id,
-            "topic_arn": arn or "arn:aws:sns:render:000000000000:SportSphere-Render-Topic",
+            "topic_arn": arn or "unconfigured",
             "subject": subject[:100],
             "message": message,
             "attributes": attributes or {},
+            "status": status,
+            "mode": "moto_mock" if self.use_local_mock else "aws_live",
             "published_at": _now_iso(),
-            "delivery_mode": delivery_mode,
         }
-        with self._connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "INSERT INTO sportsphere_sns_messages (message_id, topic_arn, subject, message, attributes, published_at) VALUES (%s, %s, %s, %s, %s::jsonb, %s)",
-                    (
-                        payload["message_id"],
-                        payload["topic_arn"],
-                        payload["subject"],
-                        payload["message"],
-                        json.dumps(payload["attributes"]),
-                        payload["published_at"],
-                    ),
-                )
-            conn.commit()
+        with self._sns_lock:
+            self._sns_history.insert(0, entry)
+            self._sns_history = self._sns_history[:100]
         metrics_collector.record_sns_publish()
-        return payload
+        return entry
 
-    def list_sns_messages(self, limit: int = 50) -> list[dict]:
-        with self._connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT message_id, topic_arn, subject, message, attributes, published_at FROM sportsphere_sns_messages ORDER BY published_at DESC LIMIT %s",
-                    (limit,),
-                )
-                rows = cur.fetchall()
-        return [
-            {
-                "message_id": r[0],
-                "topic_arn": r[1],
-                "subject": r[2],
-                "message": r[3],
-                "attributes": self._decode(r[4]),
-                "published_at": r[5],
-                "delivery_mode": "render_postgres_broker",
-            }
-            for r in rows
-        ]
+    def list_sns_messages(self, limit: int = 30) -> list[dict]:
+        with self._sns_lock:
+            return list(self._sns_history[:limit])
 
+    # --- Health Check ---
+    def check_aws_health(self) -> dict:
+        tables_status = {}
+        healthy = True
+        with self._guard():
+            for t_name in (self.users_table_name, self.events_table_name, self.bookings_table_name):
+                try:
+                    desc = self.dynamodb_client.describe_table(TableName=t_name)["Table"]
+                    tables_status[t_name] = {
+                        "status": desc.get("TableStatus", "UNKNOWN"),
+                        "item_count": desc.get("ItemCount", 0),
+                    }
+                except Exception as exc:
+                    healthy = False
+                    tables_status[t_name] = {"status": "ERROR", "error": str(exc)}
 
-def create_cloud_backend(config: dict) -> LocalEmulatorBackend | Boto3CloudBackend | PostgresCloudBackend:
-    """Factory that builds the configured DynamoDB, Render PostgreSQL, or local emulator backend."""
-    mode = config.get("STORAGE_BACKEND", "local").lower()
-    if mode == "aws":
-        return Boto3CloudBackend(config)
-    if mode in ("postgres", "render"):
-        return PostgresCloudBackend(
-            database_url=config.get("DATABASE_URL", ""),
-            sns_topic_arn=config.get("SNS_BOOKING_TOPIC_ARN", ""),
-            aws_region=config.get("AWS_REGION", "us-east-1"),
-        )
-    return LocalEmulatorBackend(config["LOCAL_DB_PATH"])
+            sns_status = {"topic_arn": self.sns_topic_arn or "unconfigured", "status": "UNCONFIGURED"}
+            if self.sns_topic_arn:
+                try:
+                    self.sns.get_topic_attributes(TopicArn=self.sns_topic_arn)
+                    sns_status["status"] = "ACTIVE"
+                except Exception as exc:
+                    healthy = False
+                    sns_status["status"] = "ERROR"
+                    sns_status["error"] = str(exc)
+
+        return {
+            "healthy": healthy,
+            "mode": "moto_mock" if self.use_local_mock else "aws_live",
+            "region": self.region,
+            "dynamodb_tables": tables_status,
+            "sns": sns_status,
+        }

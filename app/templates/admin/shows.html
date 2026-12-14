@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+{% block title %}Admin Shows Control — SportSphere{% endblock %}
+
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-4 mb-8">
+  <div>
+    <h1 class="text-2xl sm:text-3xl font-extrabold text-black">Shows &amp; Matches Control</h1>
+    <p class="text-sm text-slate-600 mt-1">Launch new official sports shows, approve/reject organizer submissions, and set featured hero matches.</p>
+  </div>
+  <div class="flex gap-2">
+    <a href="{{ url_for('admin.dashboard') }}" class="px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-black hover:bg-slate-100">← Admin Overview</a>
+    <a href="{{ url_for('admin.bookings_control') }}" class="px-4 py-2 rounded-xl bg-[#059669] text-white text-xs font-extrabold">Manage Bookings →</a>
+  </div>
+</div>
+
+<!-- Filter Tabs -->
+<div class="flex flex-wrap gap-2 mb-6 text-xs font-bold">
+  <a href="{{ url_for('admin.shows_control', status='all') }}" class="px-3.5 py-2 rounded-full border {% if status_filter == 'all' %}bg-[#0F4C81] text-white border-[#0F4C81]{% else %}bg-white text-black border-slate-300{% endif %}">
+    All Shows ({{ all_count }})
+  </a>
+  <a href="{{ url_for('admin.shows_control', status='pending') }}" class="px-3.5 py-2 rounded-full border {% if status_filter == 'pending' %}bg-amber-600 text-white border-amber-600{% else %}bg-white text-black border-slate-300{% endif %}">
+    Pending Approval ({{ pending_count }})
+  </a>
+  <a href="{{ url_for('admin.shows_control', status='approved') }}" class="px-3.5 py-2 rounded-full border {% if status_filter == 'approved' %}bg-[#059669] text-white border-[#059669]{% else %}bg-white text-black border-slate-300{% endif %}">
+    Approved ({{ approved_count }})
+  </a>
+  <a href="{{ url_for('admin.shows_control', status='rejected') }}" class="px-3.5 py-2 rounded-full border {% if status_filter == 'rejected' %}bg-rose-600 text-white border-rose-600{% else %}bg-white text-black border-slate-300{% endif %}">
+    Rejected ({{ rejected_count }})
+  </a>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+  <!-- Create Official Show Form -->
+  <section class="bg-white border border-slate-200 rounded-2xl p-6 space-y-4 shadow-sm">
+    <h2 class="text-lg font-extrabold text-black">Launch New Official Show</h2>
+    <p class="text-xs text-slate-600">Admin-created shows publish live immediately and dispatch an Amazon SNS announcement.</p>
+
+    <form method="POST" action="{{ url_for('admin.shows_control') }}" class="space-y-3">
+      <div>
+        <label class="block text-xs font-bold text-black mb-1">Show / Match Title</label>
+        <input type="text" name="title" placeholder="Grand Championship Cup Final" required class="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2 text-sm text-black">
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="block text-xs font-bold text-black mb-1">Team A</label>
+          <input type="text" name="team_a" placeholder="Royal Strikers" required class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm text-black">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-black mb-1">Team B</label>
+          <input type="text" name="team_b" placeholder="Titans XI" required class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm text-black">
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="block text-xs font-bold text-black mb-1">Sport Category</label>
+          <select name="sport" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm text-black">
+            {% for cat in categories %}
+              <option value="{{ cat }}">{{ cat }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-black mb-1">Kickoff (UTC)</label>
+          <input type="text" name="event_date" placeholder="2027-01-20 19:30" required class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm text-black">
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="block text-xs font-bold text-black mb-1">Venue</label>
+          <input type="text" name="venue" placeholder="DY Patil Stadium" required class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm text-black">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-black mb-1">City</label>
+          <input type="text" name="city" placeholder="Mumbai" required class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm text-black">
+        </div>
+      </div>
+      <div>
+        <label class="block text-xs font-bold text-black mb-1">Description</label>
+        <textarea name="description" rows="2" required class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm text-black" placeholder="Official match highlight notes..."></textarea>
+      </div>
+      <div class="grid grid-cols-3 gap-2 text-xs">
+        <div>
+          <span class="text-slate-600 block mb-1 font-semibold">General (₹)</span>
+          <input type="number" name="gen_capacity" value="600" min="0" required class="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-black mb-1">
+          <input type="number" step="0.01" name="gen_price" value="999" min="1" required class="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-black">
+        </div>
+        <div>
+          <span class="text-slate-600 block mb-1 font-semibold">Premium (₹)</span>
+          <input type="number" name="prem_capacity" value="250" min="0" required class="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-black mb-1">
+          <input type="number" step="0.01" name="prem_price" value="2999" min="1" required class="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-black">
+        </div>
+        <div>
+          <span class="text-[#B45309] block mb-1 font-bold">VIP Box (₹)</span>
+          <input type="number" name="vip_capacity" value="50" min="0" required class="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-black mb-1">
+          <input type="number" step="0.01" name="vip_price" value="8999" min="1" required class="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-black">
+        </div>
+      </div>
+      <label class="inline-flex items-center gap-2 text-xs text-black font-semibold cursor-pointer">
+        <input type="checkbox" name="featured" class="accent-[#0F4C81]">
+        <span>Feature in Home Page Hero Banner</span>
+      </label>
+      <button type="submit" class="w-full py-3 rounded-xl bg-[#059669] hover:bg-emerald-700 text-white font-extrabold text-sm transition">
+        Publish Official Show
+      </button>
+    </form>
+  </section>
+
+  <!-- All Shows Control Table -->
+  <section class="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-6 space-y-4 shadow-sm">
+    <h2 class="text-lg font-extrabold text-black">All Shows &amp; Approval Controls</h2>
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-xs sm:text-sm">
+        <thead class="text-[11px] uppercase text-slate-600 bg-slate-50 border-b border-slate-200">
+          <tr>
+            <th class="py-3 px-2">Show</th>
+            <th class="py-3 px-2">Seats / Rev</th>
+            <th class="py-3 px-2">Status</th>
+            <th class="py-3 px-2">Controls</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-200">
+          {% for ev in events %}
+            <tr>
+              <td class="py-3 px-2">
+                <div class="flex items-center gap-2.5">
+                  <img src="{{ ev.image_url }}" alt="{{ ev.sport }}" class="w-12 h-9 rounded-lg object-cover border border-slate-200">
+                  <div>
+                    <div class="font-bold text-black">
+                      {{ ev.title }}
+                      {% if ev.featured %}<span class="text-amber-600 text-xs">★</span>{% endif %}
+                    </div>
+                    <div class="text-xs text-slate-600">{{ ev.event_id }} · {{ ev.sport }} · {{ ev.city }}</div>
+                  </div>
+                </div>
+              </td>
+              <td class="py-3 px-2">
+                <div class="font-mono text-black">{{ ev.available_seats }}/{{ ev.total_seats }}</div>
+                <div class="text-xs text-[#059669] font-semibold">₹{{ "{:,.2f}".format(ev.revenue) }}</div>
+              </td>
+              <td class="py-3 px-2">
+                <span class="px-2.5 py-1 rounded-full text-[11px] font-bold uppercase
+                  {% if ev.status == 'approved' %}bg-emerald-100 text-emerald-900
+                  {% elif ev.status == 'pending' %}bg-amber-100 text-amber-900
+                  {% else %}bg-rose-100 text-rose-800{% endif %}">
+                  {{ ev.status }}
+                </span>
+              </td>
+              <td class="py-3 px-2">
+                <div class="flex flex-wrap gap-1.5">
+                  <form method="POST" action="{{ url_for('admin.decide_event', event_id=ev.event_id) }}">
+                    <input type="hidden" name="decision" value="approved">
+                    <button type="submit" class="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-900 text-xs font-bold">Approve</button>
+                  </form>
+                  <form method="POST" action="{{ url_for('admin.decide_event', event_id=ev.event_id) }}">
+                    <input type="hidden" name="decision" value="rejected">
+                    <button type="submit" class="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-900 text-xs font-bold">Reject</button>
+                  </form>
+                  <form method="POST" action="{{ url_for('admin.toggle_featured', event_id=ev.event_id) }}">
+                    <button type="submit" class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold">
+                      {{ 'Unfeature' if ev.featured else 'Feature' }}
+                    </button>
+                  </form>
+                  <a href="{{ url_for('events.organizer_edit_event', event_id=ev.event_id) }}" class="px-2.5 py-1 rounded-lg border border-slate-300 text-black text-xs font-bold hover:bg-slate-100">Edit</a>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

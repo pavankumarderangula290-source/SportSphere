@@ -1,76 +1,372 @@
 {% extends "base.html" %}
-{% block title %}Official Sports Events — SportSphere{% endblock %}
+{% block title %}SportSphere — Official Sports Ticketing &amp; Events{% endblock %}
 
 {% block content %}
-<section class="hero">
-  <div>
-    <div class="cloud-pill">OFFICIAL TICKETING PORTAL · REAL-TIME INVENTORY SYNC</div>
-    <h1>Live Sports Events &amp; Official Passes</h1>
-    <p>
-      Browse sanctioned Football, Basketball, Cricket, Tennis, Athletics, and Esports fixtures.
-      Every reservation executes an atomic seat lock with instant notification dispatch.
-    </p>
+<style>
+  @keyframes tickerScroll {
+    0% { transform: translateX(0%); }
+    100% { transform: translateX(-50%); }
+  }
+  .marquee-track {
+    display: flex;
+    width: max-content;
+    animation: tickerScroll 28s linear infinite;
+  }
+  .marquee-track:hover {
+    animation-play-state: paused;
+  }
+</style>
+
+<!-- Mobile & Tablet Optimized City Selector Bar -->
+<section class="bg-white border border-slate-200 rounded-2xl px-4 sm:px-5 py-3 mb-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 shadow-sm">
+  <div class="flex items-center gap-2 text-xs font-bold text-black overflow-x-auto no-scrollbar">
+    <span class="text-[#0F4C81] whitespace-nowrap">📍 CITY:</span>
+    <div class="flex items-center gap-1.5 flex-nowrap sm:flex-wrap">
+      <a href="{{ url_for('events.index', sport=selected_sport, q=search_query, date=selected_date) }}"
+         class="whitespace-nowrap px-3 py-1 rounded-full border text-xs transition {% if not selected_city %}bg-[#0F4C81] text-white border-[#0F4C81] font-bold{% else %}bg-slate-100 text-black border-slate-200 hover:bg-slate-200{% endif %}">
+        All Cities
+      </a>
+      {% for c in cities %}
+        <a href="{{ url_for('events.index', sport=selected_sport, q=search_query, city=c, date=selected_date) }}"
+           class="whitespace-nowrap px-3 py-1 rounded-full border text-xs transition {% if selected_city == c %}bg-[#0F4C81] text-white border-[#0F4C81] font-bold{% else %}bg-slate-100 text-black border-slate-200 hover:bg-slate-200{% endif %}">
+          {{ c }}
+        </a>
+      {% endfor %}
+    </div>
   </div>
-  <div class="kpi-card" style="min-width: 230px;">
-    <div class="kpi-label">Live Seats Available</div>
-    <div class="kpi-value" id="totalLiveSeats" style="color: var(--accent);">{{ "{:,}".format(total_seats_avail) }}</div>
-    <div class="kpi-sub">{{ events|length }} active event(s) matching filter</div>
+  <span class="text-[11px] sm:text-xs text-slate-600">Venue City: <strong class="text-black">{{ selected_city or 'All Cities' }}</strong></span>
+</section>
+
+<!-- Moving Shows Banner Carousel + Official YouTube Highlights Player -->
+<section class="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 mb-7 items-stretch">
+  <!-- Moving Shows Banner Carousel -->
+  {% if carousel_shows %}
+  <div id="showsCarousel" class="lg:col-span-7 relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-md flex flex-col justify-between">
+    <div class="relative overflow-hidden flex-1 min-h-[270px] sm:min-h-[340px]">
+      <div id="carouselTrack" class="flex h-full transition-transform duration-700 ease-out" style="transform: translateX(0%);">
+        {% for show in carousel_shows %}
+        <div class="w-full flex-shrink-0 relative min-h-[270px] sm:min-h-[340px] flex items-end bg-slate-900">
+          <img src="{{ show.image_url }}" alt="{{ show.title }}" class="absolute inset-0 w-full h-full object-cover opacity-70">
+          <div class="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/15"></div>
+
+          <div class="relative z-10 p-5 sm:p-8 w-full space-y-2.5 sm:space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400 text-black text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider shadow">
+                {% if show.featured %}★ Featured Show{% else %}Now Booking{% endif %} · {{ show.sport }}
+              </span>
+              <span class="px-2.5 py-1 rounded-full text-[10px] sm:text-[11px] font-bold uppercase bg-white text-black shadow">
+                {{ show.badge.label }} · {{ show.available_seats }} left
+              </span>
+            </div>
+
+            <h1 class="text-xl sm:text-3xl font-extrabold text-white leading-tight drop-shadow">
+              {% if show.team_a and show.team_b %}
+                {{ show.team_a }} <span class="text-emerald-400">vs</span> {{ show.team_b }}
+              {% else %}
+                {{ show.title }}
+              {% endif %}
+            </h1>
+            <p class="text-xs sm:text-sm text-slate-100 line-clamp-2">{{ show.title }}</p>
+
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div class="flex flex-wrap items-center gap-2 text-[11px] sm:text-xs text-black">
+                <span class="px-2.5 py-1 rounded-lg bg-white/95 font-semibold">📍 {{ show.venue }}, {{ show.city }}</span>
+                <span class="hidden sm:inline px-2.5 py-1 rounded-lg bg-white/95 font-semibold">🗓️ {{ show.event_date }} UTC</span>
+                <span class="px-2.5 py-1 rounded-lg bg-emerald-500 text-white font-bold">From ₹{{ "{:,.0f}".format(show.starting_price) }}</span>
+              </div>
+
+              {% if show.available_seats > 0 %}
+                <a href="{{ url_for('events.detail', event_id=show.event_id) }}"
+                   class="w-full sm:w-auto text-center px-5 py-2.5 rounded-xl bg-white hover:bg-emerald-50 text-black font-extrabold text-xs sm:text-sm transition shadow-lg">
+                  Book Ticket →
+                </a>
+              {% else %}
+                <span class="px-4 py-2 rounded-xl bg-slate-200 text-slate-700 font-bold text-xs">Sold Out</span>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <!-- Prev / Next Controls -->
+      <button type="button" id="carouselPrev" aria-label="Previous show"
+              class="absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/90 hover:bg-white text-black border border-slate-300 flex items-center justify-center font-black shadow transition">
+        ‹
+      </button>
+      <button type="button" id="carouselNext" aria-label="Next show"
+              class="absolute right-2.5 sm:right-3 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/90 hover:bg-white text-black border border-slate-300 flex items-center justify-center font-black shadow transition">
+        ›
+      </button>
+
+      <!-- Slide Dots -->
+      <div id="carouselDots" class="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 bg-white/90 px-3 py-1 rounded-full border border-slate-200 shadow">
+        {% for show in carousel_shows %}
+          <button type="button" data-slide-idx="{{ loop.index0 }}"
+                  class="carousel-dot w-2.5 h-2 rounded-full transition-all {% if loop.first %}w-6 bg-[#0F4C81]{% else %}bg-slate-400{% endif %}"
+                  aria-label="Go to show {{ loop.index }}"></button>
+        {% endfor %}
+      </div>
+    </div>
+
+    <!-- Continuous Moving Shows Ticker Strip -->
+    <div class="bg-slate-50 border-t border-slate-200 py-2 overflow-hidden text-xs">
+      <div class="marquee-track flex items-center gap-8 text-black px-4">
+        {% for rep in [1, 2] %}
+          {% for show in carousel_shows %}
+            <a href="{{ url_for('events.detail', event_id=show.event_id) }}" class="inline-flex items-center gap-2 hover:text-[#0F4C81] whitespace-nowrap font-medium">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
+              <strong class="text-black">{{ show.sport }}:</strong>
+              <span>{{ show.team_a }} vs {{ show.team_b }}</span>
+              <span class="text-[#0F4C81] font-mono font-bold">({{ show.city }} · ₹{{ "{:,.0f}".format(show.starting_price) }})</span>
+            </a>
+          {% endfor %}
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Default Auto-Playing Official YouTube Highlights + Local HD Fallback Toggle -->
+  <aside class="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3 shadow-md">
+    <div class="flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <span class="inline-block w-2.5 h-2.5 rounded-full bg-rose-600 animate-pulse"></span>
+        <h2 class="text-sm sm:text-base font-extrabold text-black uppercase tracking-wide">Official Match Highlights</h2>
+      </div>
+      <button type="button" id="togglePlayerSourceBtn" onclick="toggleVideoSource()"
+              class="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase bg-slate-100 hover:bg-slate-200 text-black border border-slate-300">
+        Switch to HD Reel
+      </button>
+    </div>
+
+    <div class="relative rounded-xl overflow-hidden border border-slate-200 bg-black aspect-video">
+      <iframe id="ytHighlightsFrame"
+              class="w-full h-full"
+              src="https://www.youtube.com/embed/{{ default_yt_highlight.video_id }}?autoplay=1&mute=1&playsinline=1&rel=0&modestbranding=1"
+              title="{{ default_yt_highlight.title }}"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              referrerpolicy="strict-origin-when-cross-origin"
+              allowfullscreen></iframe>
+
+      <video id="localReelVideo"
+             class="hidden w-full h-full object-cover"
+             muted loop playsinline controls
+             poster="{{ url_for('static', filename='images/cricket.png') }}">
+        <source src="{{ url_for('static', filename='videos/match_highlights.mp4') }}" type="video/mp4">
+      </video>
+    </div>
+
+    <div class="flex items-center justify-between gap-2 text-xs">
+      <span id="ytHighlightTitle" class="text-black font-semibold truncate">{{ default_yt_highlight.title }}</span>
+      <a id="ytWatchLink" href="https://www.youtube.com/watch?v={{ default_yt_highlight.video_id }}" target="_blank" rel="noopener"
+         class="text-[#0F4C81] hover:underline whitespace-nowrap font-bold">YouTube ↗</a>
+    </div>
+
+    <div class="space-y-1.5">
+      <div class="text-[11px] font-bold uppercase text-slate-600">Select Sport Highlight</div>
+      <div class="flex flex-wrap gap-1.5">
+        {% for sp, info in youtube_highlights.items() %}
+          <button type="button"
+                  onclick="switchYouTubeHighlight('{{ sp }}')"
+                  data-yt-sport="{{ sp }}"
+                  class="yt-btn px-2.5 py-1 rounded-lg text-[11px] font-bold transition {% if sp == default_hl_sport %}bg-[#0F4C81] text-white{% else %}bg-slate-100 border border-slate-300 text-black hover:bg-slate-200{% endif %}">
+            {{ sp }}
+          </button>
+        {% endfor %}
+      </div>
+    </div>
+  </aside>
+</section>
+
+<!-- Categorized Sports Dashboard Showcase -->
+<section class="mb-7">
+  <div class="flex items-center justify-between mb-3">
+    <h2 class="text-base sm:text-lg font-extrabold text-black">Browse by Sport Category</h2>
+    <a href="{{ url_for('events.index', city=selected_city) }}" class="text-xs font-bold text-[#0F4C81] hover:underline">View All</a>
+  </div>
+  <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+    {% for cat in sport_categories %}
+      <a href="{{ url_for('events.index', sport=cat, city=selected_city, q=search_query, date=selected_date) }}"
+         class="group relative overflow-hidden rounded-2xl border transition h-24 sm:h-28 flex items-end p-3 sm:p-3.5 bg-slate-900 shadow-sm
+         {% if selected_sport == cat %}border-[#0F4C81] ring-2 ring-[#0F4C81]/50{% else %}border-slate-200 hover:border-slate-400{% endif %}">
+        <img src="{{ sport_images.get(cat, '/static/images/football.png') }}" alt="{{ cat }}" class="absolute inset-0 w-full h-full object-cover opacity-75 group-hover:scale-105 transition duration-300">
+        <div class="absolute inset-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent"></div>
+        <div class="relative z-10 w-full flex items-end justify-between">
+          <div>
+            <div class="text-xs sm:text-sm font-extrabold text-white">{{ cat }}</div>
+            <div class="text-[10px] sm:text-[11px] text-slate-200">{{ category_counts.get(cat, 0) }} show(s)</div>
+          </div>
+          {% if selected_sport == cat %}
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+          {% endif %}
+        </div>
+      </a>
+    {% endfor %}
   </div>
 </section>
 
-<div class="filter-bar">
-  <div class="pill-group">
-    {% for cat in categories %}
-      <a href="{{ url_for('events.index', sport=cat, q=search_query) }}"
-         class="pill {% if selected_sport == cat %}active{% endif %}">{{ cat }}</a>
-    {% endfor %}
-  </div>
-
-  <form method="GET" action="{{ url_for('events.index') }}" style="display:flex; gap:0.5rem;">
+<!-- Search & Filter Bar -->
+<section class="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-5 mb-7 shadow-sm">
+  <form method="GET" action="{{ url_for('events.index') }}" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
     <input type="hidden" name="sport" value="{{ selected_sport }}">
-    <input type="text" name="q" value="{{ search_query }}" placeholder="Search team, venue, city..." style="min-width:240px;">
-    <button type="submit" class="btn btn-primary btn-sm">Search</button>
+    <input type="text" name="q" value="{{ search_query }}" placeholder="Search team, match, or stadium..."
+           class="bg-white border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-black placeholder-slate-500 focus:outline-none focus:border-[#0F4C81]">
+    <select name="city" class="bg-white border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-black focus:outline-none focus:border-[#0F4C81]">
+      <option value="">All Cities</option>
+      {% for c in cities %}
+        <option value="{{ c }}" {% if selected_city == c %}selected{% endif %}>{{ c }}</option>
+      {% endfor %}
+    </select>
+    <input type="date" name="date" value="{{ selected_date }}"
+           class="bg-white border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-black focus:outline-none focus:border-[#0F4C81]">
+    <div class="flex gap-2">
+      <button type="submit" class="flex-1 bg-[#0F4C81] hover:bg-[#0A365C] text-white font-bold text-sm rounded-xl px-4 py-2.5 transition">
+        Find Matches
+      </button>
+      {% if search_query or selected_city or selected_date or selected_sport != 'All' %}
+        <a href="{{ url_for('events.index') }}" class="px-3.5 py-2.5 rounded-xl border border-slate-300 text-black hover:bg-slate-100 text-sm font-semibold">
+          Reset
+        </a>
+      {% endif %}
+    </div>
   </form>
+</section>
+
+<!-- Match Cards Grid -->
+<div class="flex items-center justify-between mb-4">
+  <h2 class="text-lg sm:text-xl font-extrabold text-black">
+    {% if selected_sport != 'All' %}{{ selected_sport }} Fixtures{% else %}All Upcoming Fixtures{% endif %} ({{ events|length }})
+  </h2>
+  <span class="text-[11px] sm:text-xs text-slate-600 font-medium">Live seats sync every 5s</span>
 </div>
 
 {% if events %}
-  <div class="grid grid-3" id="eventsGrid" data-sport="{{ selected_sport }}" data-query="{{ search_query }}">
-    {% for ev in events %}
-      {% set sold_pct = ((ev.total_capacity - ev.available_tickets) / ev.total_capacity * 100) if ev.total_capacity else 0 %}
-      <article class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
-          <span class="badge badge-sport">{{ ev.sport }}</span>
-          <span style="font-size:0.8rem; color:var(--muted); font-weight:600;">{{ ev.event_id }}</span>
+<div id="matchesGrid"
+     data-sport="{{ selected_sport }}"
+     data-q="{{ search_query }}"
+     data-city="{{ selected_city }}"
+     data-date="{{ selected_date }}"
+     class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
+  {% for ev in events %}
+    {% set sold_pct = ((ev.total_seats - ev.available_seats) / ev.total_seats * 100) if ev.total_seats else 0 %}
+    <article class="bg-white border border-slate-200 hover:border-[#0F4C81] rounded-2xl overflow-hidden flex flex-col justify-between transition shadow-sm hover:shadow-md">
+      <!-- Real Stadium Image Banner -->
+      <div class="relative h-40 sm:h-44 w-full overflow-hidden bg-slate-900">
+        <img src="{{ ev.image_url }}" alt="{{ ev.title }}" class="w-full h-full object-cover">
+        <div class="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-black/20"></div>
+        <div class="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
+          <span class="px-2.5 py-1 rounded-md text-[11px] font-extrabold uppercase tracking-wider bg-white text-black shadow">
+            {{ ev.sport }}
+          </span>
+          <span id="badge-{{ ev.event_id }}"
+                class="px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider border shadow
+                {% if ev.badge.tone == 'danger' %}bg-rose-50 text-rose-800 border-rose-300
+                {% elif ev.badge.tone == 'amber' %}bg-amber-50 text-amber-800 border-amber-300
+                {% elif ev.badge.tone == 'emerald' %}bg-emerald-50 text-emerald-800 border-emerald-300
+                {% else %}bg-white text-black border-slate-300{% endif %}">
+            {{ ev.badge.label }}
+          </span>
         </div>
+      </div>
 
-        <h2 style="font-size:1.15rem; line-height:1.3;">{{ ev.title }}</h2>
-        <p style="font-size:0.88rem; color:var(--muted); flex:1;">{{ ev.description }}</p>
-
-        <div style="font-size:0.86rem; color:#000000;">
-          <div><strong>Venue:</strong> {{ ev.venue }} · {{ ev.city }}</div>
-          <div><strong>Kickoff:</strong> {{ ev.event_date }} UTC</div>
-        </div>
-
-        <div>
-          <div style="display:flex; justify-content:space-between; font-size:0.82rem; color:var(--muted); margin-bottom:0.35rem;">
-            <span id="seats-{{ ev.event_id }}" style="font-weight:600; color:#000000;">{{ ev.available_tickets }} / {{ ev.total_capacity }} seats left</span>
-            <span>From <strong>${{ "%.0f"|format(ev.tiers.Standard.price) }}</strong></span>
+      <div class="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-4">
+        <div class="space-y-2">
+          <h3 class="text-base sm:text-lg font-extrabold text-black leading-snug">
+            {% if ev.team_a and ev.team_b %}
+              {{ ev.team_a }} <span class="text-[#059669]">vs</span> {{ ev.team_b }}
+            {% else %}
+              {{ ev.title }}
+            {% endif %}
+          </h3>
+          <p class="text-xs text-slate-600 line-clamp-2">{{ ev.title }}</p>
+          <div class="space-y-1 text-xs text-black pt-1">
+            <div>📍 {{ ev.venue }} · <strong>{{ ev.city }}</strong></div>
+            <div>🗓️ {{ ev.event_date }} UTC</div>
           </div>
-          <div class="progress">
-            <div class="progress-fill" id="bar-{{ ev.event_id }}" style="width: {{ sold_pct|round(1) }}%;"></div>
-          </div>
         </div>
 
-        <a href="{{ url_for('events.detail', event_id=ev.event_id) }}" class="btn btn-primary">
-          Select Seats &amp; Book
-        </a>
-      </article>
-    {% endfor %}
-  </div>
+        <div class="space-y-3 pt-3 border-t border-slate-200">
+          <div>
+            <div class="flex items-center justify-between text-xs mb-1.5">
+              <span id="seats-{{ ev.event_id }}" class="text-black font-semibold">{{ "{:,}".format(ev.available_seats) }} seats left</span>
+              <span class="text-slate-600">From <strong class="text-[#059669] text-sm">₹{{ "{:,.0f}".format(ev.starting_price) }}</strong></span>
+            </div>
+            <div class="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+              <div id="bar-{{ ev.event_id }}" class="h-full bg-gradient-to-r from-[#059669] to-[#0F4C81] transition-all duration-300" style="width: {{ sold_pct|round(1) }}%;"></div>
+            </div>
+          </div>
+
+          {% if ev.available_seats > 0 %}
+            <a href="{{ url_for('events.detail', event_id=ev.event_id) }}"
+               class="block w-full text-center py-2.5 rounded-xl bg-[#059669] hover:bg-emerald-700 text-white font-bold text-sm transition shadow-sm">
+              Book Ticket
+            </a>
+          {% else %}
+            <button disabled class="block w-full text-center py-2.5 rounded-xl bg-slate-200 text-slate-500 font-bold text-sm cursor-not-allowed">
+              Sold Out
+            </button>
+          {% endif %}
+        </div>
+      </div>
+    </article>
+  {% endfor %}
+</div>
 {% else %}
-  <div class="card" style="text-align:center; padding:3rem;">
-    <h3>No matching events found</h3>
-    <p style="color:var(--muted);">Try clearing your search query or selecting another sport category.</p>
-  </div>
+<div class="bg-white border border-slate-200 rounded-2xl p-10 text-center shadow-sm">
+  <h3 class="text-lg font-bold text-black mb-2">No upcoming matches found</h3>
+  <p class="text-sm text-slate-600 mb-5">Try another sport category, city, or date filter.</p>
+  <a href="{{ url_for('events.index') }}" class="inline-block px-5 py-2.5 rounded-xl bg-[#0F4C81] text-white font-bold text-sm">
+    View All Matches
+  </a>
+</div>
 {% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+const YT_HIGHLIGHTS = {{ youtube_highlights|tojson }};
+let usingLocalReel = false;
+
+function switchYouTubeHighlight(sport) {
+  const item = YT_HIGHLIGHTS[sport];
+  if (!item) return;
+  if (usingLocalReel) toggleVideoSource();
+
+  const frame = document.getElementById("ytHighlightsFrame");
+  const titleEl = document.getElementById("ytHighlightTitle");
+  const linkEl = document.getElementById("ytWatchLink");
+  if (frame) {
+    frame.src = `https://www.youtube.com/embed/${item.video_id}?autoplay=1&mute=1&playsinline=1&rel=0&modestbranding=1`;
+    frame.title = item.title;
+  }
+  if (titleEl) titleEl.textContent = item.title;
+  if (linkEl) linkEl.href = `https://www.youtube.com/watch?v=${item.video_id}`;
+
+  document.querySelectorAll(".yt-btn").forEach(btn => {
+    const active = btn.dataset.ytSport === sport;
+    btn.className = active
+      ? "yt-btn px-2.5 py-1 rounded-lg text-[11px] font-bold transition bg-[#0F4C81] text-white"
+      : "yt-btn px-2.5 py-1 rounded-lg text-[11px] font-bold transition bg-slate-100 border border-slate-300 text-black hover:bg-slate-200";
+  });
+}
+
+function toggleVideoSource() {
+  usingLocalReel = !usingLocalReel;
+  const yt = document.getElementById("ytHighlightsFrame");
+  const localVid = document.getElementById("localReelVideo");
+  const btn = document.getElementById("togglePlayerSourceBtn");
+  if (usingLocalReel) {
+    yt.classList.add("hidden");
+    localVid.classList.remove("hidden");
+    localVid.play().catch(() => {});
+    btn.textContent = "Switch to YouTube";
+  } else {
+    localVid.pause();
+    localVid.classList.add("hidden");
+    yt.classList.remove("hidden");
+    btn.textContent = "Switch to HD Reel";
+  }
+}
+</script>
 {% endblock %}

@@ -1,99 +1,434 @@
 {% extends "base.html" %}
-{% block title %}{{ event.title }} — SportSphere{% endblock %}
+{% block title %}{{ event.title }} — Book Ticket | SportSphere{% endblock %}
 
 {% block content %}
-<div style="margin-bottom:1rem;">
-  <a href="{{ url_for('events.index') }}">← Back to Events</a>
+<div class="mb-4">
+  <a href="{{ url_for('events.index') }}" class="text-xs font-bold text-[#0F4C81] hover:underline transition">
+    ← Back to All Matches
+  </a>
 </div>
 
-<div class="grid grid-2" id="eventDetailRoot" data-event-id="{{ event.event_id }}">
-  <section class="card">
-    <div style="display:flex; justify-content:space-between; align-items:center;">
-      <span class="badge badge-sport">{{ event.sport }}</span>
-      <span class="badge {% if event.status == 'published' %}badge-success{% else %}badge-warning{% endif %}">{{ event.status }}</span>
-    </div>
-    <h1 style="font-size:1.65rem;">{{ event.title }}</h1>
-    <p style="color:var(--muted);">{{ event.description }}</p>
+<div id="eventDetailRoot" data-event-id="{{ event.event_id }}" class="grid grid-cols-1 lg:grid-cols-3 gap-6 lg:gap-8 pb-24 lg:pb-0">
+  <!-- Match Header + Real Interactive Stadium Map & Seat Matrix -->
+  <div class="lg:col-span-2 space-y-6">
+    <!-- Match Banner -->
+    <section class="relative overflow-hidden bg-white border border-slate-200 rounded-2xl shadow-sm">
+      <div class="relative h-44 sm:h-52 bg-slate-900">
+        <img src="{{ event.image_url }}" alt="{{ event.title }}" class="h-full w-full object-cover opacity-80">
+        <div class="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/20"></div>
+        <div class="absolute top-4 left-4 right-4 flex items-center justify-between gap-2">
+          <span class="px-3 py-1 rounded-full text-xs font-extrabold uppercase bg-white text-black shadow">
+            {{ event.sport }}
+          </span>
+          <span id="detailTotalRemaining" class="text-xs font-mono font-bold text-black bg-white/95 px-3 py-1 rounded-full shadow">
+            {{ event.available_seats }} / {{ event.total_seats }} remaining
+          </span>
+        </div>
+      </div>
 
-    <div class="kpi-card" style="background:var(--bg-muted);">
-      <div><strong>Venue:</strong> {{ event.venue }}, {{ event.city }}</div>
-      <div><strong>Date &amp; Time:</strong> {{ event.event_date }} UTC</div>
-      <div><strong>Organizer:</strong> {{ event.organizer_name }}</div>
-      <div><strong>Remaining Total Seats:</strong> <span id="detailRemainingTotal">{{ event.available_tickets }} / {{ event.total_capacity }}</span></div>
-    </div>
+      <div class="p-5 sm:p-6 space-y-3.5">
+        <h1 class="text-xl sm:text-3xl font-extrabold text-black">
+          {% if event.team_a and event.team_b %}
+            {{ event.team_a }} <span class="text-[#059669]">vs</span> {{ event.team_b }}
+          {% else %}
+            {{ event.title }}
+          {% endif %}
+        </h1>
+        <p class="text-xs sm:text-sm text-slate-600">{{ event.title }} — {{ event.description }}</p>
 
-    <h3 style="margin-top:0.4rem;">Live Tier Availability</h3>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Tier</th>
-            <th>Price</th>
-            <th>Available</th>
-            <th>Capacity</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for tier_name in ["VIP", "Premium", "Standard"] %}
-            {% set t = event.tiers[tier_name] %}
-            <tr>
-              <td><strong>{{ tier_name }}</strong></td>
-              <td>${{ "%.2f"|format(t.price) }}</td>
-              <td id="tier-avail-{{ tier_name }}"><strong>{{ t.available }}</strong></td>
-              <td>{{ t.capacity }}</td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </section>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3">
+            <div class="text-slate-500 uppercase font-bold text-[10px]">Stadium</div>
+            <div class="text-black font-bold mt-0.5">{{ event.venue }}, {{ event.city }}</div>
+          </div>
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3">
+            <div class="text-slate-500 uppercase font-bold text-[10px]">Kickoff (UTC)</div>
+            <div class="text-black font-bold mt-0.5">{{ event.event_date }}</div>
+          </div>
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3">
+            <div class="text-slate-500 uppercase font-bold text-[10px]">Organizer</div>
+            <div class="text-black font-bold mt-0.5">{{ event.organizer_name }}</div>
+          </div>
+        </div>
+      </div>
+    </section>
 
-  <section class="card">
-    <h2>Official Seat Reservation</h2>
-    <p style="font-size:0.9rem; color:var(--muted);">
-      Atomic reservation locks your seats immediately with zero overselling and sends an instant confirmation notice.
-    </p>
+    <!-- Real Interactive Stadium Map (BookMyShow / Ticketmaster Style) -->
+    <section class="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-5 shadow-sm">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base sm:text-lg font-extrabold text-black">Interactive Stadium Seat Map</h2>
+          <p class="text-xs text-slate-600">Tap any stadium block on the venue floorplan, then pick up to 6 seats.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-3 text-[11px] text-black font-medium">
+          <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-slate-100 border border-slate-400"></span> Available</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-[#059669]"></span> Selected</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-rose-100 border border-rose-400"></span> Sold</span>
+        </div>
+      </div>
 
-    {% if current_user %}
-      {% if event.status == 'published' and event.available_tickets > 0 %}
-        <form method="POST" action="{{ url_for('bookings.create_booking', event_id=event.event_id) }}">
-          <div class="form-group">
-            <label for="tier">Seating Tier</label>
-            <select id="tier" name="tier" required>
-              {% for tier_name in ["VIP", "Premium", "Standard"] %}
-                {% set t = event.tiers[tier_name] %}
-                <option value="{{ tier_name }}" data-price="{{ t.price }}" {% if t.available == 0 %}disabled{% endif %}>
-                  {{ tier_name }} — ${{ "%.2f"|format(t.price) }} ({{ t.available }} left)
-                </option>
-              {% endfor %}
-            </select>
+      <!-- Multi-Block Stadium Venue Map SVG (Rich Green Arena inside Crisp Light Frame) -->
+      <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 sm:p-4 overflow-hidden">
+        <svg viewBox="0 0 760 390" class="w-full h-auto select-none" role="img" aria-label="Stadium Seat Map">
+          <rect x="20" y="16" width="720" height="358" rx="165" fill="#E2E8F0" stroke="#94A3B8" stroke-width="2"/>
+
+          <!-- North General Stand -->
+          <path d="M 180 28 L 580 28 L 540 68 L 220 68 Z" fill="#EFF6FF" stroke="#0284C7" stroke-width="2"
+                class="sector-block cursor-pointer hover:fill-sky-100 transition" data-block="GEN-N" onclick="selectSector('General Stand', 'N')"/>
+          <text x="380" y="52" text-anchor="middle" fill="#0369A1" font-size="11" font-weight="800" class="pointer-events-none">GENERAL NORTH · ₹{{ "%.0f"|format(event.tiers['General Stand'].price) }}</text>
+
+          <!-- South General Stand -->
+          <path d="M 220 322 L 540 322 L 580 362 L 180 362 Z" fill="#EFF6FF" stroke="#0284C7" stroke-width="2"
+                class="sector-block cursor-pointer hover:fill-sky-100 transition" data-block="GEN-S" onclick="selectSector('General Stand', 'S')"/>
+          <text x="380" y="346" text-anchor="middle" fill="#0369A1" font-size="11" font-weight="800" class="pointer-events-none">GENERAL SOUTH · ₹{{ "%.0f"|format(event.tiers['General Stand'].price) }}</text>
+
+          <!-- West General Stand -->
+          <path d="M 42 105 Q 28 195 42 285 L 92 260 Q 82 195 92 130 Z" fill="#EFF6FF" stroke="#0284C7" stroke-width="2"
+                class="sector-block cursor-pointer hover:fill-sky-100 transition" data-block="GEN-W" onclick="selectSector('General Stand', 'W')"/>
+          <text x="64" y="198" text-anchor="middle" fill="#0369A1" font-size="10" font-weight="800" transform="rotate(-90 64 198)" class="pointer-events-none">GEN WEST</text>
+
+          <!-- East General Stand -->
+          <path d="M 718 105 Q 732 195 718 285 L 668 260 Q 678 195 668 130 Z" fill="#EFF6FF" stroke="#0284C7" stroke-width="2"
+                class="sector-block cursor-pointer hover:fill-sky-100 transition" data-block="GEN-E" onclick="selectSector('General Stand', 'E')"/>
+          <text x="696" y="198" text-anchor="middle" fill="#0369A1" font-size="10" font-weight="800" transform="rotate(90 696 198)" class="pointer-events-none">GEN EAST</text>
+
+          <!-- Premium Lower Bowl Wings -->
+          <path d="M 110 112 Q 96 195 110 278 L 165 258 Q 155 195 165 132 Z" fill="#ECFDF5" stroke="#059669" stroke-width="2.2"
+                class="sector-block cursor-pointer hover:fill-emerald-100 transition" data-block="PREM-W" onclick="selectSector('Premium', 'W')"/>
+          <text x="136" y="198" text-anchor="middle" fill="#047857" font-size="10" font-weight="800" transform="rotate(-90 136 198)" class="pointer-events-none">PREMIUM WEST · ₹{{ "%.0f"|format(event.tiers['Premium'].price) }}</text>
+
+          <path d="M 650 112 Q 664 195 650 278 L 595 258 Q 605 195 595 132 Z" fill="#ECFDF5" stroke="#059669" stroke-width="2.2"
+                class="sector-block cursor-pointer hover:fill-emerald-100 transition" data-block="PREM-E" onclick="selectSector('Premium', 'E')"/>
+          <text x="624" y="198" text-anchor="middle" fill="#047857" font-size="10" font-weight="800" transform="rotate(90 624 198)" class="pointer-events-none">PREMIUM EAST · ₹{{ "%.0f"|format(event.tiers['Premium'].price) }}</text>
+
+          <!-- VIP Hospitality Pavilion Boxes -->
+          <rect x="215" y="78" width="330" height="34" rx="10" fill="#FEF3C7" stroke="#D97706" stroke-width="2.2"
+                class="sector-block cursor-pointer hover:fill-amber-200 transition" data-block="VIP-N" onclick="selectSector('VIP Hospitality Box', 'N')"/>
+          <text x="380" y="99" text-anchor="middle" fill="#92400E" font-size="11" font-weight="900" class="pointer-events-none">★ VIP PAVILION NORTH · ₹{{ "%.0f"|format(event.tiers['VIP Hospitality Box'].price) }} ★</text>
+
+          <rect x="215" y="278" width="330" height="34" rx="10" fill="#FEF3C7" stroke="#D97706" stroke-width="2.2"
+                class="sector-block cursor-pointer hover:fill-amber-200 transition" data-block="VIP-S" onclick="selectSector('VIP Hospitality Box', 'S')"/>
+          <text x="380" y="299" text-anchor="middle" fill="#92400E" font-size="11" font-weight="900" class="pointer-events-none">★ VIP HOSPITALITY SOUTH · ₹{{ "%.0f"|format(event.tiers['VIP Hospitality Box'].price) }} ★</text>
+
+          <!-- Sport-Authentic Central Arena -->
+          {% if event.sport == 'Cricket' %}
+            <ellipse cx="380" cy="195" rx="185" ry="72" fill="#059669" stroke="#047857" stroke-width="2.2"/>
+            <ellipse cx="380" cy="195" rx="110" ry="44" fill="none" stroke="#ECFDF5" stroke-width="1.2" stroke-dasharray="5 4"/>
+            <rect x="348" y="183" width="64" height="24" rx="3" fill="#D97706" stroke="#FEF3C7" stroke-width="1"/>
+            <line x1="358" y1="183" x2="358" y2="207" stroke="#FFFFFF" stroke-width="1.2"/>
+            <line x1="402" y1="183" x2="402" y2="207" stroke="#FFFFFF" stroke-width="1.2"/>
+          {% elif event.sport == 'Football' %}
+            <rect x="200" y="125" width="360" height="140" rx="8" fill="#059669" stroke="#047857" stroke-width="2.2"/>
+            <line x1="380" y1="125" x2="380" y2="265" stroke="#FFFFFF" stroke-width="1.5"/>
+            <circle cx="380" cy="195" r="28" fill="none" stroke="#FFFFFF" stroke-width="1.5"/>
+            <rect x="200" y="155" width="48" height="80" fill="none" stroke="#FFFFFF" stroke-width="1.4"/>
+            <rect x="512" y="155" width="48" height="80" fill="none" stroke="#FFFFFF" stroke-width="1.4"/>
+          {% elif event.sport == 'Tennis' %}
+            <rect x="225" y="132" width="310" height="126" rx="4" fill="#1D4ED8" stroke="#1E40AF" stroke-width="2.2"/>
+            <rect x="245" y="148" width="270" height="94" fill="#2563EB" stroke="#FFFFFF" stroke-width="1.4"/>
+            <line x1="380" y1="145" x2="380" y2="245" stroke="#FFFFFF" stroke-width="2.5"/>
+          {% elif event.sport == 'Kabaddi' %}
+            <rect x="220" y="132" width="320" height="126" rx="8" fill="#1E3A8A" stroke="#F59E0B" stroke-width="2.5"/>
+            <rect x="245" y="146" width="270" height="98" fill="#EA580C" stroke="#FFFFFF" stroke-width="1.4"/>
+            <line x1="380" y1="146" x2="380" y2="244" stroke="#FFFFFF" stroke-width="2"/>
+          {% else %}
+            <ellipse cx="380" cy="195" rx="180" ry="68" fill="#334155" stroke="#475569" stroke-width="16"/>
+            <ellipse cx="380" cy="195" rx="180" ry="68" fill="none" stroke="#F59E0B" stroke-width="2" stroke-dasharray="10 8"/>
+            <ellipse cx="380" cy="195" rx="145" ry="44" fill="#CBD5E1" stroke="#64748B" stroke-width="1.5"/>
+          {% endif %}
+          <text x="380" y="256" text-anchor="middle" fill="#FFFFFF" font-size="10" font-weight="900">{{ event.sport|upper }} ARENA · {{ event.venue|upper }}</text>
+        </svg>
+      </div>
+
+      <!-- Interactive BookMyShow-style Seat Grid -->
+      <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="text-xs sm:text-sm font-extrabold text-black">
+              Active Block: <span id="activeStandLabel" class="text-[#0F4C81]">General Stand (North)</span>
+            </div>
+            <div class="text-[11px] text-slate-600" id="seatHoverTooltip">Tap or hover a seat to inspect price &amp; view</div>
           </div>
 
-          <div class="form-group">
-            <label for="quantity">Ticket Quantity (1–10)</label>
-            <input type="number" id="quantity" name="quantity" min="1" max="10" value="1" required>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="inline-flex items-center rounded-lg border border-slate-300 bg-white text-xs">
+              <button type="button" onclick="zoomSeats(-0.1)" class="px-2.5 py-1 hover:bg-slate-100 font-bold text-black">-</button>
+              <span id="zoomLabel" class="px-2 py-1 text-[11px] font-mono text-slate-600">100%</span>
+              <button type="button" onclick="zoomSeats(0.1)" class="px-2.5 py-1 hover:bg-slate-100 font-bold text-black">+</button>
+            </div>
+            {% for tier_name in ["General Stand", "Premium", "VIP Hospitality Box"] %}
+              {% set t = event.tiers[tier_name] %}
+              <button type="button" onclick="selectSector('{{ tier_name }}', 'N')"
+                      class="stand-btn px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition
+                      {% if loop.first %}bg-[#0F4C81] text-white border-[#0F4C81]{% else %}bg-white text-black border-slate-300 hover:bg-slate-100{% endif %}"
+                      data-stand="{{ tier_name }}">
+                {{ tier_name }} ({{ t.available }})
+              </button>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div class="text-center text-[10px] sm:text-[11px] uppercase tracking-widest text-[#0F4C81] border-b border-slate-200 pb-2 font-extrabold">
+          ▲ STADIUM PITCH / ARENA VIEW THIS WAY ▲
+        </div>
+
+        <div class="overflow-x-auto pb-2 touch-manipulation">
+          <div id="seatMapZoomWrap" class="min-w-[460px] mx-auto transition-transform origin-top">
+            <div id="seatMapGrid" class="space-y-2.5 py-2"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Desktop Sticky Checkout Panel -->
+  <aside class="bg-white border border-slate-200 rounded-2xl p-6 h-fit space-y-5 shadow-md lg:sticky lg:top-24">
+    <div>
+      <h2 class="text-xl font-extrabold text-black">Ticket Summary</h2>
+      <p class="text-xs text-slate-600 mt-1">
+        Pick up to 6 seats from the stadium map, then proceed to encrypted checkout.
+      </p>
+    </div>
+
+    {% if current_user.is_authenticated %}
+      {% if event.status == 'approved' and event.available_seats > 0 %}
+        <form method="POST" action="{{ url_for('bookings.checkout', event_id=event.event_id) }}" id="seatCheckoutForm" class="space-y-4">
+          <input type="hidden" name="tier" id="selectedTierInput" value="General Stand">
+          <input type="hidden" name="seat_numbers" id="selectedSeatsInput" value="">
+          <input type="hidden" name="quantity" id="selectedQtyInput" value="0">
+
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-xs">
+            <div class="flex justify-between">
+              <span class="text-slate-600">Selected Stand</span>
+              <strong id="summaryTier" class="text-black">General Stand</strong>
+            </div>
+            <div class="flex justify-between items-start gap-2">
+              <span class="text-slate-600">Seat Numbers</span>
+              <strong id="summarySeats" class="text-[#B45309] text-right font-mono">Select seats on map</strong>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-slate-600">Ticket Quantity</span>
+              <strong id="summaryQty" class="text-black">0 / 6</strong>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-slate-600">Price per Seat</span>
+              <strong id="checkoutUnitPrice" class="text-black">₹0.00</strong>
+            </div>
+            <div class="flex justify-between items-center pt-2 border-t border-slate-200">
+              <span class="text-sm font-bold text-black">Ticket Subtotal</span>
+              <span id="checkoutTotal" class="text-2xl font-black text-[#059669]">₹0.00</span>
+            </div>
           </div>
 
-          <div class="kpi-card" style="background:var(--bg-muted); margin-bottom:1rem; display:flex; justify-content:space-between; align-items:center;">
-            <span style="font-weight:700;">Estimated Order Total</span>
-            <span id="liveOrderTotal" style="font-size:1.35rem; font-weight:800; color:var(--accent);">$0.00</span>
-          </div>
-
-          <button type="submit" class="btn btn-success" style="width:100%;">
-            Confirm Atomic Reservation
+          <button type="submit" id="proceedPaymentBtn"
+                  class="w-full py-3.5 rounded-xl bg-[#059669] hover:bg-emerald-700 text-white font-extrabold text-sm transition shadow disabled:opacity-40 disabled:cursor-not-allowed">
+            Book Ticket →
           </button>
         </form>
       {% else %}
-        <div class="alert alert-warning">
-          This event is currently unavailable or sold out.
+        <div class="p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-sm font-medium">
+          This match is sold out or not currently open for booking.
         </div>
       {% endif %}
     {% else %}
-      <div class="alert alert-info">
-        Sign in as an attendee to reserve seats for this event.
+      <div class="p-4 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-sm font-medium">
+        Sign in to pick your stadium seats and book tickets.
       </div>
-      <a href="{{ url_for('auth.login', next=request.path) }}" class="btn btn-primary">Sign In to Book</a>
+      <a href="{{ url_for('auth.login', next=request.path) }}"
+         class="block w-full text-center py-3 rounded-xl bg-[#0F4C81] hover:bg-[#0A365C] text-white font-bold text-sm transition">
+        Sign In to Book Ticket
+      </a>
     {% endif %}
-  </section>
+  </aside>
 </div>
+
+<!-- Mobile & Tablet Sticky Bottom Checkout Bar -->
+{% if current_user.is_authenticated and event.status == 'approved' and event.available_seats > 0 %}
+<div class="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 px-4 py-3 flex items-center justify-between gap-3 shadow-lg">
+  <div>
+    <div class="text-[11px] text-slate-600 font-medium" id="mobileStickySeats">No seats selected</div>
+    <div class="text-lg font-black text-[#059669]" id="mobileStickyTotal">₹0.00</div>
+  </div>
+  <button type="button" id="mobileStickyBtn" onclick="document.getElementById('seatCheckoutForm').submit()" disabled
+          class="px-5 py-2.5 rounded-xl bg-[#059669] text-white font-extrabold text-sm disabled:opacity-40">
+    Book Ticket →
+  </button>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+const TIER_DATA = {{ event.tiers|tojson }};
+const OCCUPIED_SEATS = new Set({{ occupied_seats|tojson }});
+const TIER_PREFIX = {
+  "General Stand": "GEN",
+  "Premium": "PREM",
+  "VIP Hospitality Box": "VIP"
+};
+const SECTOR_NAMES = { N: "North", S: "South", E: "East", W: "West" };
+
+let activeTier = "General Stand";
+let activeSector = "N";
+let selectedSeats = [];
+let seatZoom = 1.0;
+
+function zoomSeats(delta) {
+  seatZoom = Math.max(0.8, Math.min(1.25, +(seatZoom + delta).toFixed(2)));
+  const wrap = document.getElementById("seatMapZoomWrap");
+  const lbl = document.getElementById("zoomLabel");
+  if (wrap) wrap.style.transform = `scale(${seatZoom})`;
+  if (lbl) lbl.textContent = `${Math.round(seatZoom * 100)}%`;
+}
+
+function selectSector(tierName, sectorCode) {
+  if (!TIER_DATA[tierName] || Number(TIER_DATA[tierName].available) <= 0) return;
+  activeTier = tierName;
+  activeSector = sectorCode || "N";
+  selectedSeats = [];
+
+  document.querySelectorAll(".stand-btn").forEach(btn => {
+    const isMatch = btn.dataset.stand === tierName;
+    btn.className = isMatch
+      ? "stand-btn px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition bg-[#0F4C81] text-white border-[#0F4C81]"
+      : "stand-btn px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition bg-white text-black border-slate-300 hover:bg-slate-100";
+  });
+
+  const blockCode = `${TIER_PREFIX[tierName]}-${activeSector}`;
+  document.querySelectorAll(".sector-block").forEach(el => {
+    el.style.opacity = el.dataset.block === blockCode ? "1" : "0.78";
+    el.style.filter = el.dataset.block === blockCode ? "drop-shadow(0 0 6px rgba(15,76,129,0.55))" : "none";
+  });
+
+  document.getElementById("activeStandLabel").textContent = `${tierName} (${SECTOR_NAMES[activeSector] || activeSector} Block)`;
+  renderSeatGrid();
+  updateSummary();
+}
+
+function renderSeatGrid() {
+  const grid = document.getElementById("seatMapGrid");
+  if (!grid) return;
+  const prefix = TIER_PREFIX[activeTier] || "GEN";
+  const rows = ["A", "B", "C", "D"];
+  const cols = 10;
+
+  grid.innerHTML = "";
+  rows.forEach((row, rIdx) => {
+    const rowDiv = document.createElement("div");
+    rowDiv.className = "flex items-center justify-center gap-1.5";
+    const arcMargin = (3 - rIdx) * 3;
+    rowDiv.style.paddingLeft = `${arcMargin}px`;
+    rowDiv.style.paddingRight = `${arcMargin}px`;
+
+    const lblL = document.createElement("span");
+    lblL.className = "w-5 text-[11px] font-mono font-bold text-slate-600 text-center";
+    lblL.textContent = row;
+    rowDiv.appendChild(lblL);
+
+    for (let c = 1; c <= cols; c++) {
+      if (c === 6) {
+        const aisle = document.createElement("span");
+        aisle.className = "w-5 sm:w-7 text-center text-[9px] text-slate-400 font-mono";
+        aisle.textContent = "│";
+        rowDiv.appendChild(aisle);
+      }
+
+      const seatId = `${prefix}-${activeSector}${row}${c}`;
+      const isTaken = OCCUPIED_SEATS.has(seatId);
+      const isSelected = selectedSeats.includes(seatId);
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.disabled = isTaken;
+      btn.title = isTaken ? `${seatId} (Sold)` : `${seatId} · ₹${TIER_DATA[activeTier].price}`;
+
+      btn.innerHTML = `<span class="block leading-none">${c}</span><span class="block w-5 h-1 rounded-full mx-auto mt-0.5 ${isSelected ? 'bg-white' : (isTaken ? 'bg-rose-300' : 'bg-slate-400')}"></span>`;
+
+      if (isTaken) {
+        btn.className = "w-8 h-8 sm:w-9 sm:h-9 rounded-t-xl rounded-b-md text-[10px] font-bold bg-rose-100 border border-rose-300 text-rose-500 cursor-not-allowed flex flex-col items-center justify-center";
+      } else if (isSelected) {
+        btn.className = "w-8 h-8 sm:w-9 sm:h-9 rounded-t-xl rounded-b-md text-[10px] font-black bg-[#059669] border-2 border-emerald-700 text-white shadow flex flex-col items-center justify-center transform -translate-y-0.5";
+      } else {
+        btn.className = "w-8 h-8 sm:w-9 sm:h-9 rounded-t-xl rounded-b-md text-[10px] font-bold bg-white hover:bg-emerald-50 border border-slate-300 hover:border-[#059669] text-black transition flex flex-col items-center justify-center shadow-sm";
+      }
+
+      btn.addEventListener("mouseenter", () => {
+        const tip = document.getElementById("seatHoverTooltip");
+        if (tip) tip.textContent = isTaken ? `${seatId} — Already Reserved` : `${seatId} — ${activeTier} · ₹${TIER_DATA[activeTier].price}`;
+      });
+      btn.addEventListener("click", () => toggleSeat(seatId));
+      rowDiv.appendChild(btn);
+    }
+
+    const lblR = document.createElement("span");
+    lblR.className = "w-5 text-[11px] font-mono font-bold text-slate-600 text-center";
+    lblR.textContent = row;
+    rowDiv.appendChild(lblR);
+
+    grid.appendChild(rowDiv);
+  });
+}
+
+function toggleSeat(seatId) {
+  const idx = selectedSeats.indexOf(seatId);
+  if (idx >= 0) {
+    selectedSeats.splice(idx, 1);
+  } else {
+    const maxAllowed = Math.min(6, Number(TIER_DATA[activeTier].available || 0));
+    if (selectedSeats.length >= maxAllowed) {
+      alert(`Maximum ${maxAllowed} seat(s) can be selected in ${activeTier}.`);
+      return;
+    }
+    selectedSeats.push(seatId);
+  }
+  renderSeatGrid();
+  updateSummary();
+}
+
+function updateSummary() {
+  const tierInput = document.getElementById("selectedTierInput");
+  const seatsInput = document.getElementById("selectedSeatsInput");
+  const qtyInput = document.getElementById("selectedQtyInput");
+  const btn = document.getElementById("proceedPaymentBtn");
+  const mBtn = document.getElementById("mobileStickyBtn");
+  const price = Number(TIER_DATA[activeTier].price || 0);
+  const qty = selectedSeats.length;
+  const totalFormatted = `₹${(price * qty).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  if (tierInput) tierInput.value = activeTier;
+  if (seatsInput) seatsInput.value = selectedSeats.join(",");
+  if (qtyInput) qtyInput.value = qty;
+
+  const sTier = document.getElementById("summaryTier");
+  const sSeats = document.getElementById("summarySeats");
+  const sQty = document.getElementById("summaryQty");
+  const uPrice = document.getElementById("checkoutUnitPrice");
+  const cTotal = document.getElementById("checkoutTotal");
+  const mSeats = document.getElementById("mobileStickySeats");
+  const mTotal = document.getElementById("mobileStickyTotal");
+
+  if (sTier) sTier.textContent = activeTier;
+  if (sSeats) sSeats.textContent = qty ? selectedSeats.join(", ") : "Select seats on map";
+  if (sQty) sQty.textContent = `${qty} / 6`;
+  if (uPrice) uPrice.textContent = `₹${price.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (cTotal) cTotal.textContent = totalFormatted;
+  if (mSeats) mSeats.textContent = qty ? `${qty} seat(s): ${selectedSeats.join(", ")}` : "Tap seats above";
+  if (mTotal) mTotal.textContent = totalFormatted;
+
+  if (btn) btn.disabled = qty === 0;
+  if (mBtn) mBtn.disabled = qty === 0;
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  const firstAvailable = ["General Stand", "Premium", "VIP Hospitality Box"].find(
+    t => TIER_DATA[t] && Number(TIER_DATA[t].available) > 0
+  );
+  if (firstAvailable) {
+    selectSector(firstAvailable, "N");
+  } else {
+    renderSeatGrid();
+    updateSummary();
+  }
+});
+</script>
 {% endblock %}

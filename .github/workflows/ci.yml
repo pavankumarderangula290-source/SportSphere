@@ -1,4 +1,4 @@
-name: SportSphere CI & Security Verification
+name: SportSphere CI
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
     branches: [ main, master ]
 
 jobs:
-  test-and-audit:
+  verify:
     runs-on: ubuntu-latest
 
     steps:
@@ -27,8 +27,5 @@ jobs:
       - name: Run unit & integration tests
         run: python -m unittest discover -s tests -v
 
-      - name: Run IAM least-privilege policy audit
-        run: python scripts/security_audit.py
-
-      - name: Run concurrent load & zero-oversell simulation
-        run: python scripts/load_test.py
+      - name: Run concurrent load & zero-oversell test
+        run: python tests/load_test.py

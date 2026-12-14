@@ -1,32 +1,40 @@
 {% extends "base.html" %}
-{% block title %}Register — SportSphere{% endblock %}
+{% block title %}Create Account — SportSphere{% endblock %}
 
 {% block content %}
-<div class="card" style="max-width:480px; margin:2rem auto;">
-  <h1>Create SportSphere Account</h1>
-  <p style="color:var(--muted); font-size:0.9rem;">Join as an Attendee to book tickets or as an Organizer to host events.</p>
+<div class="max-w-md mx-auto bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-5 my-4 shadow-md">
+  <div>
+    <h1 class="text-2xl font-extrabold text-black">Create Account</h1>
+    <p class="text-xs text-slate-600 mt-1">Join SportSphere as an Attendee or Event Organizer.</p>
+  </div>
 
-  <form method="POST" action="{{ url_for('auth.register') }}">
-    <div class="form-group">
-      <label for="name">Full Name</label>
-      <input id="name" type="text" name="name" placeholder="Alex Morgan" required>
+  <form method="POST" action="{{ url_for('auth.register') }}" class="space-y-4">
+    <div>
+      <label for="name" class="block text-xs font-bold text-black mb-1">Full Name</label>
+      <input id="name" type="text" name="name" placeholder="Alex Morgan" required
+             class="w-full bg-white border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-black focus:outline-none focus:border-[#0F4C81]">
     </div>
-    <div class="form-group">
-      <label for="email">Email Address</label>
-      <input id="email" type="email" name="email" placeholder="alex@example.com" required>
+    <div>
+      <label for="email" class="block text-xs font-bold text-black mb-1">Email Address</label>
+      <input id="email" type="email" name="email" placeholder="alex@example.com" required
+             class="w-full bg-white border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-black focus:outline-none focus:border-[#0F4C81]">
     </div>
-    <div class="form-group">
-      <label for="password">Password (min 6 characters)</label>
-      <input id="password" type="password" name="password" minlength="6" required>
+    <div>
+      <label for="password" class="block text-xs font-bold text-black mb-1">Password (min 6 chars)</label>
+      <input id="password" type="password" name="password" minlength="6" required
+             class="w-full bg-white border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-black focus:outline-none focus:border-[#0F4C81]">
     </div>
-    <div class="form-group">
-      <label for="role">Account Role</label>
-      <select id="role" name="role">
-        <option value="attendee">Attendee (Book &amp; Manage Tickets)</option>
-        <option value="organizer">Organizer (Create &amp; Host Events)</option>
+    <div>
+      <label for="role" class="block text-xs font-bold text-black mb-1">Role</label>
+      <select id="role" name="role"
+              class="w-full bg-white border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-black focus:outline-none focus:border-[#0F4C81]">
+        <option value="attendee">Attendee (Book Tickets &amp; QR Passes)</option>
+        <option value="organizer">Organizer (Host Matches &amp; Export CSV)</option>
       </select>
     </div>
-    <button type="submit" class="btn btn-primary" style="width:100%;">Create Account</button>
+    <button type="submit" class="w-full py-3 rounded-xl bg-[#0F4C81] hover:bg-[#0A365C] text-white font-extrabold text-sm transition">
+      Create Account
+    </button>
   </form>
 </div>
 {% endblock %}

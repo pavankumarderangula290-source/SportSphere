@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+{% block title %}Official Payment Gateway — SportSphere{% endblock %}
+
+{% block content %}
+<div class="mb-5">
+  <a href="{{ url_for('events.detail', event_id=event.event_id) }}" class="text-xs font-bold text-[#0F4C81] hover:underline">
+    ← Change Seats
+  </a>
+</div>
+
+<div class="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8">
+  <!-- Official Payment Form -->
+  <section class="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-6 shadow-md">
+    <div class="flex items-center justify-between border-b border-slate-200 pb-4">
+      <div>
+        <span class="px-2.5 py-1 rounded-full text-[11px] font-bold uppercase bg-emerald-50 text-emerald-800 border border-emerald-200">
+          256-Bit TLS Encrypted Checkout
+        </span>
+        <h1 class="text-2xl font-extrabold text-black mt-2">Complete Your Payment</h1>
+      </div>
+      <div class="text-right">
+        <div class="text-xs text-slate-600 font-medium">Grand Total</div>
+        <div class="text-2xl font-black text-[#059669]">₹{{ "{:,.2f}".format(grand_total) }}</div>
+      </div>
+    </div>
+
+    <!-- Payment Method Tabs -->
+    <div class="grid grid-cols-3 gap-2 p-1 rounded-xl bg-slate-100 border border-slate-200 text-xs font-bold">
+      <button type="button" data-pay-tab="Card" class="pay-tab py-2.5 rounded-lg bg-[#0F4C81] text-white transition">Credit / Debit Card</button>
+      <button type="button" data-pay-tab="UPI" class="pay-tab py-2.5 rounded-lg text-black hover:bg-slate-200 transition">UPI Instant</button>
+      <button type="button" data-pay-tab="NetBanking" class="pay-tab py-2.5 rounded-lg text-black hover:bg-slate-200 transition">NetBanking</button>
+    </div>
+
+    <form method="POST" action="{{ url_for('bookings.book', event_id=event.event_id) }}" id="paymentForm" class="space-y-4">
+      <input type="hidden" name="tier" value="{{ tier }}">
+      <input type="hidden" name="quantity" value="{{ quantity }}">
+      <input type="hidden" name="seat_numbers" value="{{ seat_numbers_csv }}">
+      <input type="hidden" name="payment_method" id="paymentMethodInput" value="Card">
+
+      <!-- Card Fields -->
+      <div id="panel-Card" class="pay-panel space-y-4">
+        <div>
+          <label class="block text-xs font-bold text-black mb-1">Cardholder Name</label>
+          <input type="text" value="{{ current_user.name }}" required
+                 class="w-full bg-white border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-black">
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-black mb-1">Card Number</label>
+          <input type="text" id="cardNumber" placeholder="4532 8910 2231 4242" maxlength="19" required
+                 class="w-full bg-white border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-black font-mono">
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-black mb-1">Expiry (MM/YY)</label>
+            <input type="text" placeholder="08/29" maxlength="5" required
+                   class="w-full bg-white border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-black font-mono">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-black mb-1">CVV</label>
+            <input type="password" placeholder="***" maxlength="4" required
+                   class="w-full bg-white border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-black font-mono">
+          </div>
+        </div>
+      </div>
+
+      <!-- UPI Fields -->
+      <div id="panel-UPI" class="pay-panel hidden space-y-4">
+        <div>
+          <label class="block text-xs font-bold text-black mb-1">UPI ID / VPA</label>
+          <input type="text" id="upiInput" placeholder="yourname@okaxis"
+                 class="w-full bg-white border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-black font-mono">
+        </div>
+        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 font-medium">
+          Supported Apps: Google Pay · PhonePe · Paytm · BHIM UPI
+        </div>
+      </div>
+
+      <!-- NetBanking Fields -->
+      <div id="panel-NetBanking" class="pay-panel hidden space-y-4">
+        <div>
+          <label class="block text-xs font-bold text-black mb-1">Select Bank</label>
+          <select class="w-full bg-white border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-black">
+            <option>HDFC Bank</option>
+            <option>ICICI Bank</option>
+            <option>State Bank of India</option>
+            <option>Axis Bank</option>
+            <option>Kotak Mahindra Bank</option>
+          </select>
+        </div>
+      </div>
+
+      <button type="submit"
+              class="w-full py-3.5 rounded-xl bg-[#059669] hover:bg-emerald-700 text-white font-extrabold text-sm transition shadow">
+        Pay ₹{{ "{:,.2f}".format(grand_total) }} &amp; Issue QR Pass
+      </button>
+    </form>
+  </section>
+
+  <!-- Order Breakdown Summary -->
+  <aside class="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 h-fit space-y-5 shadow-md">
+    <div class="flex items-center gap-3.5">
+      <img src="{{ event.image_url }}" alt="{{ event.title }}" class="w-20 h-16 rounded-xl object-cover border border-slate-200">
+      <div>
+        <span class="text-[11px] font-bold uppercase text-[#0F4C81]">{{ event.sport }}</span>
+        <h2 class="text-sm font-extrabold text-black leading-snug">{{ event.title }}</h2>
+        <div class="text-xs text-slate-600">{{ event.venue }}, {{ event.city }}</div>
+      </div>
+    </div>
+
+    <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2.5 text-xs">
+      <div class="flex justify-between">
+        <span class="text-slate-600">Stadium Stand</span>
+        <strong class="text-black">{{ tier }}</strong>
+      </div>
+      <div class="flex justify-between items-start gap-2">
+        <span class="text-slate-600">Selected Seats</span>
+        <div class="flex flex-wrap justify-end gap-1">
+          {% for s in seat_numbers %}
+            <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 font-mono font-bold border border-emerald-300">{{ s }}</span>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="flex justify-between">
+        <span class="text-slate-600">Tickets ({{ quantity }} × ₹{{ "{:,.2f}".format(unit_price) }})</span>
+        <span class="text-black font-semibold">₹{{ "{:,.2f}".format(subtotal) }}</span>
+      </div>
+      <div class="flex justify-between">
+        <span class="text-slate-600">Convenience Fee (5%)</span>
+        <span class="text-black">₹{{ "{:,.2f}".format(convenience_fee) }}</span>
+      </div>
+      <div class="flex justify-between">
+        <span class="text-slate-600">Stadium GST / Tax (8%)</span>
+        <span class="text-black">₹{{ "{:,.2f}".format(tax_amount) }}</span>
+      </div>
+      <div class="flex justify-between items-center pt-2.5 border-t border-slate-200">
+        <span class="text-sm font-bold text-black">Total Payable</span>
+        <span class="text-xl font-black text-[#059669]">₹{{ "{:,.2f}".format(grand_total) }}</span>
+      </div>
+    </div>
+
+    <div class="text-[11px] text-slate-600 leading-relaxed">
+      Upon payment, your seats are atomically locked in Amazon DynamoDB (<code>ConditionExpression</code>), your QR code is generated in memory, and Amazon SNS dispatches your booking alert.
+    </div>
+  </aside>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const cardInputs = document.querySelectorAll('#panel-Card input');
+document.querySelectorAll('.pay-tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    const mode = tab.dataset.payTab;
+    document.getElementById('paymentMethodInput').value = mode;
+    document.querySelectorAll('.pay-tab').forEach(t => {
+      t.className = 'pay-tab py-2.5 rounded-lg text-black hover:bg-slate-200 transition';
+    });
+    tab.className = 'pay-tab py-2.5 rounded-lg bg-[#0F4C81] text-white transition';
+    document.querySelectorAll('.pay-panel').forEach(p => p.classList.add('hidden'));
+    document.getElementById('panel-' + mode).classList.remove('hidden');
+
+    cardInputs.forEach(inp => inp.required = (mode === 'Card'));
+    document.getElementById('upiInput').required = (mode === 'UPI');
+  });
+});
+
+const cardEl = document.getElementById('cardNumber');
+if (cardEl) {
+  cardEl.addEventListener('input', function () {
+    const digits = this.value.replace(/\D/g, '').slice(0, 16);
+    this.value = digits.replace(/(.{4})/g, '$1 ').trim();
+  });
+}
+</script>
+{% endblock %}

@@ -1,28 +1,29 @@
-"""Comprehensive unit & integration test suite for SportSphere."""
+"""Unit & integration test suite for SportSphere (2D Seats, Payment, Admin Shows/Bookings, Logo & Images, Moto)."""
 
 import os
-import tempfile
+import sys
 import unittest
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 from app import create_app
+from app.services.aws_client import reset_moto_state
 
 
 class SportSphereTestCase(unittest.TestCase):
     def setUp(self):
-        self.tmpdir = tempfile.TemporaryDirectory()
-        self.db_path = os.path.join(self.tmpdir.name, "test_sportsphere.db")
+        reset_moto_state()
         self.app = create_app(
             "testing",
             config_overrides={
-                "LOCAL_DB_PATH": self.db_path,
-                "STORAGE_BACKEND": "local",
+                "USE_LOCAL_MOCK": True,
                 "SEED_DEMO_DATA": True,
             },
         )
         self.client = self.app.test_client()
 
     def tearDown(self):
-        self.tmpdir.cleanup()
+        reset_moto_state()
 
     def _login(self, email: str, password: str):
         return self.client.post(
@@ -31,223 +32,161 @@ class SportSphereTestCase(unittest.TestCase):
             follow_redirects=False,
         )
 
-    def test_health_and_event_listing(self):
-        resp = self.client.get("/api/health")
-        self.assertEqual(resp.status_code, 200)
-        data = resp.get_json()
-        self.assertEqual(data["status"], "healthy")
-        self.assertEqual(data["storage_backend"], "local")
+    def test_logo_images_city_and_categories(self):
+        # Verify official SVG logo, all 5 real stadium images, and highlights MP4 video
+        for asset in (
+            "/static/images/logo.svg",
+            "/static/images/cricket.png",
+            "/static/images/football.png",
+            "/static/images/kabaddi.png",
+            "/static/images/tennis.png",
+            "/static/images/motorsport.png",
+            "/static/videos/match_highlights.mp4",
+        ):
+            r = self.client.get(asset)
+            self.assertEqual(r.status_code, 200, msg=f"Missing asset: {asset}")
+            r.close()
 
-        ev_resp = self.client.get("/api/events?sport=Football")
-        self.assertEqual(ev_resp.status_code, 200)
-        events = ev_resp.get_json()["events"]
-        self.assertGreaterEqual(len(events), 1)
-        self.assertEqual(events[0]["sport"], "Football")
+        # Verify home dashboard moving banner, official YouTube highlights, INR currency & mobile drawer
+        home = self.client.get("/?city=Mumbai&sport=Cricket")
+        self.assertEqual(home.status_code, 200)
+        self.assertIn(b"logo.svg", home.data)
+        self.assertIn(b"cricket.png", home.data)
+        self.assertIn(b"showsCarousel", home.data)
+        self.assertIn(b"ytHighlightsFrame", home.data)
+        self.assertIn(b"youtube.com/embed/U5R6tpHSyLk", home.data)
+        self.assertIn(b"Book Ticket", home.data)
+        self.assertNotIn(b"Select 2D", home.data)
+        self.assertIn(b"mobileNavDrawer", home.data)
+        self.assertIn(b"bg-white text-black", home.data)
+        self.assertIn(b"Plus Jakarta Sans", home.data)
+        self.assertIn("₹".encode("utf-8"), home.data)
+        self.assertIn(b"Mumbai Titans", home.data)
 
-    def test_rbac_enforcement_across_roles(self):
-        # Unauthenticated access to admin API -> 401
-        self.assertEqual(self.client.get("/api/metrics").status_code, 401)
+        # Verify real login page renders
+        login_page = self.client.get("/login")
+        self.assertEqual(login_page.status_code, 200)
+        self.assertIn(b"Official Stadium Pass", login_page.data)
 
-        # Attendee cannot access organizer or admin endpoints -> 403
+    def test_health_and_rbac_portals(self):
+        health = self.client.get("/health")
+        self.assertEqual(health.status_code, 200)
+        self.assertTrue(health.get_json()["aws"]["healthy"])
+
         self._login("attendee@sportsphere.cloud", "Attendee@123")
-        self.assertEqual(self.client.get("/organizer/").status_code, 403)
+        self.assertEqual(self.client.get("/my-tickets").status_code, 200)
+        self.assertEqual(self.client.get("/organizer").status_code, 403)
         self.assertEqual(self.client.get("/admin/").status_code, 403)
-        self.assertEqual(self.client.get("/api/metrics").status_code, 403)
+        self.assertEqual(self.client.get("/admin/shows").status_code, 403)
+        self.assertEqual(self.client.get("/admin/bookings").status_code, 403)
 
-        # Organizer can access organizer studio, not admin command center
         self.client.post("/logout")
         self._login("organizer@sportsphere.cloud", "Organizer@123")
-        self.assertEqual(self.client.get("/organizer/").status_code, 200)
-        self.assertEqual(self.client.get("/admin/").status_code, 403)
+        self.assertEqual(self.client.get("/organizer").status_code, 200)
+        self.assertEqual(self.client.get("/admin/shows").status_code, 403)
 
-        # Admin can access admin dashboard and metrics API
         self.client.post("/logout")
         self._login("admin@sportsphere.cloud", "Admin@123")
         self.assertEqual(self.client.get("/admin/").status_code, 200)
-        metrics_resp = self.client.get("/api/metrics")
-        self.assertEqual(metrics_resp.status_code, 200)
-        self.assertIn("http", metrics_resp.get_json())
+        self.assertEqual(self.client.get("/admin/shows").status_code, 200)
+        self.assertEqual(self.client.get("/admin/bookings").status_code, 200)
 
-    def test_atomic_booking_cancellation_and_sns_dispatch(self):
+    def test_2d_seat_checkout_payment_qr_and_conflict(self):
         self._login("attendee@sportsphere.cloud", "Attendee@123")
 
-        before_event = self.client.get("/api/events/EVT-NBAX99").get_json()["event"]
-        before_vip = before_event["tiers"]["VIP"]["available"]
-
-        # Book 2 VIP tickets
-        book_resp = self.client.post(
-            "/api/bookings",
-            json={"event_id": "EVT-NBAX99", "tier": "VIP", "quantity": 2},
-        )
-        self.assertEqual(book_resp.status_code, 201)
-        booking = book_resp.get_json()["booking"]
-        self.assertEqual(booking["status"], "confirmed")
-        self.assertEqual(booking["quantity"], 2)
-
-        after_book_event = self.client.get("/api/events/EVT-NBAX99").get_json()["event"]
-        self.assertEqual(after_book_event["tiers"]["VIP"]["available"], before_vip - 2)
-
-        # Cancel booking and verify seats restored
-        cancel_resp = self.client.post(f"/api/bookings/{booking['booking_id']}/cancel")
-        self.assertEqual(cancel_resp.status_code, 200)
-        self.assertEqual(cancel_resp.get_json()["booking"]["status"], "cancelled")
-
-        after_cancel_event = self.client.get("/api/events/EVT-NBAX99").get_json()["event"]
-        self.assertEqual(after_cancel_event["tiers"]["VIP"]["available"], before_vip)
-
-        # Verify SNS message log recorded the confirmation and cancellation
-        self.client.post("/logout")
-        self._login("admin@sportsphere.cloud", "Admin@123")
-        sns_resp = self.client.get("/api/sns/logs")
-        self.assertEqual(sns_resp.status_code, 200)
-        subjects = [m["subject"] for m in sns_resp.get_json()["messages"]]
-        self.assertTrue(any(booking["booking_code"] in s for s in subjects))
-
-    def test_organizer_create_event_and_checkin(self):
-        self._login("organizer@sportsphere.cloud", "Organizer@123")
-        create_resp = self.client.post(
-            "/organizer/events/create",
-            data={
-                "title": "Spring Cup Athletics",
-                "sport": "Athletics",
-                "venue": "Metro Track",
-                "city": "Austin, TX",
-                "event_date": "2027-01-15 15:00",
-                "description": "Track invitational",
-                "vip_capacity": "10",
-                "vip_price": "150",
-                "premium_capacity": "20",
-                "premium_price": "80",
-                "standard_capacity": "30",
-                "standard_price": "35",
-            },
-            follow_redirects=False,
-        )
-        self.assertEqual(create_resp.status_code, 302)
-
-        # Check in seeded demo pass SSP-8492A1
-        checkin_resp = self.client.post(
-            "/organizer/checkin",
-            data={"booking_code": "SSP-8492A1"},
-            follow_redirects=True,
-        )
-        self.assertEqual(checkin_resp.status_code, 200)
-        self.assertIn(b"Checked in", checkin_resp.data)
-
-    def test_register_and_iam_audit_endpoint(self):
-        reg_resp = self.client.post(
-            "/register",
-            data={
-                "name": "Sam Taylor",
-                "email": "sam.taylor@example.com",
-                "password": "StrongPassword1",
-                "role": "attendee",
-            },
-            follow_redirects=False,
-        )
-        self.assertEqual(reg_resp.status_code, 302)
-
-        self.client.post("/logout")
-        self._login("admin@sportsphere.cloud", "Admin@123")
-        iam_resp = self.client.get("/api/iam-audit")
-        self.assertEqual(iam_resp.status_code, 200)
-        iam_data = iam_resp.get_json()
-        self.assertGreaterEqual(iam_data["score"], 90)
-        self.assertEqual(iam_data["status"], "compliant")
-
-    def test_realtime_ui_pages_and_white_theme(self):
-        # Public pages + static CSS/JS
-        home = self.client.get("/")
-        self.assertEqual(home.status_code, 200)
-        self.assertIn(b"realtime.js", home.data)
-        self.assertIn(b"totalLiveSeats", home.data)
-
-        css = self.client.get("/static/css/style.css")
-        self.assertEqual(css.status_code, 200)
-        self.assertIn(b"background-color: #ffffff", css.data)
-        self.assertIn(b"--text: #000000", css.data)
-        css.close()
-
+        # Real stadium sector map renders on event detail with mobile sticky bar
         detail = self.client.get("/events/EVT-UCL2026")
         self.assertEqual(detail.status_code, 200)
-        self.assertIn(b"eventDetailRoot", detail.data)
+        self.assertIn(b"seatMapGrid", detail.data)
+        self.assertIn(b"sector-block", detail.data)
+        self.assertIn(b"mobileStickyBtn", detail.data)
+        self.assertIn(b"VIP HOSPITALITY SOUTH", detail.data)
 
-        # Authenticated pages
-        self._login("attendee@sportsphere.cloud", "Attendee@123")
+        # Checkout payment page renders INR subtotal, convenience fee, and GST
+        checkout = self.client.post(
+            "/events/EVT-UCL2026/checkout",
+            data={"tier": "Premium", "seat_numbers": "PREM-B1,PREM-B2", "quantity": "2"},
+        )
+        self.assertEqual(checkout.status_code, 200)
+        self.assertIn(b"Complete Your Payment", checkout.data)
+        self.assertIn(b"PREM-B1", checkout.data)
+        self.assertIn("₹".encode("utf-8"), checkout.data)
+        self.assertIn(b"Convenience Fee", checkout.data)
+
+        # Confirm payment via UPI
+        pay = self.client.post(
+            "/events/EVT-UCL2026/book",
+            json={
+                "tier": "Premium",
+                "quantity": 2,
+                "seat_numbers": ["PREM-B1", "PREM-B2"],
+                "payment_method": "UPI",
+            },
+        )
+        self.assertEqual(pay.status_code, 201)
+        booking = pay.get_json()["booking"]
+        self.assertEqual(booking["seat_numbers"], ["PREM-B1", "PREM-B2"])
+        self.assertEqual(booking["payment_status"], "PAID")
+
+        # Attempting to double-book the exact same 2D seat returns 409 conflict
+        dup = self.client.post(
+            "/events/EVT-UCL2026/book",
+            json={
+                "tier": "Premium",
+                "quantity": 1,
+                "seat_numbers": ["PREM-B1"],
+                "payment_method": "Card",
+            },
+        )
+        self.assertEqual(dup.status_code, 409)
+
+        # Verify Base64 PNG QR pass and 2D seat labels on /my-tickets
         tickets = self.client.get("/my-tickets")
         self.assertEqual(tickets.status_code, 200)
-        self.assertIn(b"myTicketsRoot", tickets.data)
+        self.assertIn(b"data:image/png;base64,", tickets.data)
+        self.assertIn(b"PREM-B1, PREM-B2", tickets.data)
 
-        self.client.post("/logout")
+    def test_separate_admin_shows_and_bookings_control(self):
         self._login("admin@sportsphere.cloud", "Admin@123")
-        admin_page = self.client.get("/admin/")
-        self.assertEqual(admin_page.status_code, 200)
-        self.assertIn(b"adminRealtimeRoot", admin_page.data)
 
-    def test_postgres_backend_url_normalization_and_atomic_sql(self):
-        import json
-        import sys
-        import types
-        from unittest.mock import patch
+        # Create a new official show from /admin/shows
+        create_show = self.client.post(
+            "/admin/shows",
+            data={
+                "title": "Winter Motorsport Classic",
+                "team_a": "Velocity GP",
+                "team_b": "Grid Masters",
+                "sport": "Motorsport",
+                "venue": "Silverstone Circuit",
+                "city": "London",
+                "event_date": "2027-02-10 17:00",
+                "description": "Official evening sprint",
+                "gen_capacity": "200",
+                "gen_price": "50",
+                "prem_capacity": "100",
+                "prem_price": "120",
+                "vip_capacity": "20",
+                "vip_price": "300",
+                "featured": "on",
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(create_show.status_code, 200)
+        self.assertIn(b"Winter Motorsport Classic", create_show.data)
 
-        from app.services.aws_client import PostgresCloudBackend
+        # Admin check-in and refund on seeded booking BKG-DEMO2026
+        checkin = self.client.post("/admin/bookings/BKG-DEMO2026/checkin", follow_redirects=True)
+        self.assertEqual(checkin.status_code, 200)
+        self.assertIn(b"Checked In", checkin.data)
 
-        executed_sql = []
-        sample_event = {
-            "event_id": "EVT-PG1",
-            "organizer_id": "org-1",
-            "status": "published",
-            "total_capacity": 10,
-            "available_tickets": 10,
-            "tickets_sold": 0,
-            "revenue": 0.0,
-            "tiers": {"VIP": {"price": 100.0, "capacity": 10, "available": 10}},
-        }
+        refund = self.client.post("/admin/bookings/BKG-DEMO2026/refund", follow_redirects=True)
+        self.assertEqual(refund.status_code, 200)
+        self.assertIn(b"refunded and seats restored", refund.data)
 
-        class FakeCursor:
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *args):
-                return False
-
-            def execute(self, sql, params=None):
-                executed_sql.append((sql.strip(), params))
-
-            def fetchone(self):
-                last_sql = executed_sql[-1][0] if executed_sql else ""
-                if "FROM sportsphere_events" in last_sql and "FOR UPDATE" in last_sql:
-                    return (json.dumps(sample_event),)
-                return None
-
-        class FakeConn:
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *args):
-                return False
-
-            def cursor(self):
-                return FakeCursor()
-
-            def commit(self):
-                pass
-
-            def rollback(self):
-                pass
-
-        fake_psycopg2 = types.ModuleType("psycopg2")
-        fake_psycopg2.IntegrityError = RuntimeError
-        fake_psycopg2.connect = lambda dsn: FakeConn()
-        fake_extras = types.ModuleType("psycopg2.extras")
-
-        with patch.dict(sys.modules, {"psycopg2": fake_psycopg2, "psycopg2.extras": fake_extras}):
-            backend = PostgresCloudBackend("postgres://user:pass@dpg-123.oregon-postgres.render.com/sportsphere")
-            self.assertTrue(backend.database_url.startswith("postgresql://"))
-            updated = backend.reserve_tickets_atomically("EVT-PG1", 2, "VIP")
-            self.assertEqual(updated["available_tickets"], 8)
-            self.assertEqual(updated["tiers"]["VIP"]["available"], 8)
-            self.assertTrue(any("FOR UPDATE" in sql for sql, _ in executed_sql))
+        # Export all bookings CSV from Admin Bookings Control
+        csv_resp = self.client.get("/admin/bookings/export-csv")
+        self.assertEqual(csv_resp.status_code, 200)
+        self.assertIn(b"SSP-DEMO99", csv_resp.data)
 
 
 if __name__ == "__main__":

@@ -1,61 +1,129 @@
 {% extends "base.html" %}
-{% block title %}Sign In — SportSphere{% endblock %}
+{% block title %}Official Sign In — SportSphere{% endblock %}
 
 {% block content %}
-<div class="grid grid-2" style="max-width:860px; margin:1.5rem auto;">
-  <section class="card">
-    <h1>Sign In to SportSphere</h1>
-    <p style="color:var(--muted); font-size:0.9rem;">Access your digital passes, organizer tools, or cloud admin command center.</p>
-    <form method="POST" action="{{ url_for('auth.login', next=request.args.get('next', '')) }}">
-      <div class="form-group">
-        <label for="email">Email Address</label>
-        <input id="email" type="email" name="email" placeholder="you@sportsphere.cloud" required>
+<div class="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 py-4 items-stretch">
+  <!-- Official Brand & Stadium Visual Panel -->
+  <section class="lg:col-span-5 relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-900 flex flex-col justify-between shadow-md">
+    <img src="{{ url_for('static', filename='images/football.png') }}" alt="SportSphere Stadium" class="absolute inset-0 w-full h-full object-cover opacity-45">
+    <div class="relative z-10 p-8 flex flex-col justify-between h-full bg-gradient-to-t from-black/90 via-black/60 to-black/30 space-y-8">
+      <div>
+        <div class="inline-block bg-white px-3.5 py-2 rounded-xl shadow mb-6">
+          <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="SportSphere Logo" class="h-9 w-auto">
+        </div>
+        <span class="block w-fit px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-emerald-500 text-white">
+          Verified Cloud Portal
+        </span>
+        <h1 class="text-3xl font-extrabold text-white mt-4 leading-tight">Official Stadium Pass &amp; Operations Access</h1>
+        <p class="text-sm text-slate-200 mt-3 leading-relaxed">
+          Sign in to reserve stadium seats, complete encrypted payments, download official QR passes, or manage live events and bookings.
+        </p>
       </div>
-      <div class="form-group">
-        <label for="password">Password</label>
-        <input id="password" type="password" name="password" required>
+
+      <div class="space-y-2 text-xs text-slate-100 border-t border-white/20 pt-5">
+        <div class="flex items-center gap-2"><span class="text-emerald-400">✓</span> Signed-Cookie Stateless Sessions</div>
+        <div class="flex items-center gap-2"><span class="text-emerald-400">✓</span> PBKDF2-SHA256 Password Verification</div>
+        <div class="flex items-center gap-2"><span class="text-emerald-400">✓</span> Role-Isolated Attendee, Organizer &amp; Admin Portals</div>
       </div>
-      <button type="submit" class="btn btn-primary" style="width:100%;">Sign In</button>
-    </form>
-    <p style="font-size:0.88rem; color:var(--muted);">
-      New to SportSphere? <a href="{{ url_for('auth.register') }}">Create an account</a>
-    </p>
+    </div>
   </section>
 
-  <section class="card">
-    <h2>Demo Role Accounts</h2>
-    <p style="color:var(--muted); font-size:0.88rem;">
-      Use these pre-seeded stakeholder accounts to explore SportSphere's role-based interfaces:
-    </p>
-    <div class="kpi-card" style="background:var(--bg-muted); display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
-      <div>
-        <div class="kpi-label">Attendee</div>
-        <div><code>attendee@sportsphere.cloud</code> / <code>Attendee@123</code></div>
-      </div>
-      <button type="button" class="btn btn-outline btn-sm" onclick="fillDemoLogin('attendee@sportsphere.cloud','Attendee@123')">Use</button>
+  <!-- Real Login Form (White Card & Black Font) -->
+  <section class="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-6 shadow-md">
+    <div>
+      <h2 class="text-2xl font-extrabold text-black">Sign In to Your Account</h2>
+      <p class="text-xs text-slate-600 mt-1">Select your portal role or enter your registered SportSphere credentials.</p>
     </div>
-    <div class="kpi-card" style="background:var(--bg-muted); display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
-      <div>
-        <div class="kpi-label">Organizer</div>
-        <div><code>organizer@sportsphere.cloud</code> / <code>Organizer@123</code></div>
-      </div>
-      <button type="button" class="btn btn-outline btn-sm" onclick="fillDemoLogin('organizer@sportsphere.cloud','Organizer@123')">Use</button>
+
+    <!-- Role Selector Tabs -->
+    <div class="grid grid-cols-3 gap-2 p-1 rounded-xl bg-slate-100 border border-slate-200 text-xs font-bold">
+      <button type="button" data-role-tab="attendee" class="role-tab py-2 rounded-lg bg-[#0F4C81] text-white transition">Attendee</button>
+      <button type="button" data-role-tab="organizer" class="role-tab py-2 rounded-lg text-black hover:bg-slate-200 transition">Organizer</button>
+      <button type="button" data-role-tab="admin" class="role-tab py-2 rounded-lg text-black hover:bg-slate-200 transition">Administrator</button>
     </div>
-    <div class="kpi-card" style="background:var(--bg-muted); display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
+
+    <form method="POST" action="{{ url_for('auth.login', next=request.args.get('next', '')) }}" class="space-y-4">
       <div>
-        <div class="kpi-label">Administrator</div>
-        <div><code>admin@sportsphere.cloud</code> / <code>Admin@123</code></div>
+        <label for="email" class="block text-xs font-bold text-black mb-1.5">Email Address</label>
+        <input id="email" type="email" name="email" autocomplete="email" placeholder="name@domain.com" required
+               class="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-sm text-black placeholder-slate-400 focus:outline-none focus:border-[#0F4C81]">
       </div>
-      <button type="button" class="btn btn-outline btn-sm" onclick="fillDemoLogin('admin@sportsphere.cloud','Admin@123')">Use</button>
-    </div>
+
+      <div>
+        <div class="flex items-center justify-between mb-1.5">
+          <label for="password" class="block text-xs font-bold text-black">Password</label>
+          <button type="button" id="togglePwdBtn" class="text-[11px] font-bold text-[#0F4C81] hover:underline">Show</button>
+        </div>
+        <input id="password" type="password" name="password" autocomplete="current-password" placeholder="Enter your password" required
+               class="w-full bg-white border border-slate-300 rounded-xl px-4 py-3 text-sm text-black placeholder-slate-400 focus:outline-none focus:border-[#0F4C81]">
+      </div>
+
+      <div class="flex items-center justify-between text-xs text-slate-600">
+        <label class="inline-flex items-center gap-2 cursor-pointer text-black font-medium">
+          <input type="checkbox" name="remember" checked class="accent-[#0F4C81] rounded">
+          <span>Keep me signed in on this browser</span>
+        </label>
+        <a href="{{ url_for('auth.register') }}" class="text-[#0F4C81] font-bold hover:underline">Create account</a>
+      </div>
+
+      <button type="submit" class="w-full py-3.5 rounded-xl bg-[#059669] hover:bg-emerald-700 text-white font-extrabold text-sm transition shadow">
+        Sign In Securely →
+      </button>
+    </form>
+
+    <!-- Collapsible Demo Credentials Helper -->
+    <details class="bg-slate-50 border border-slate-200 rounded-xl p-4 text-xs">
+      <summary class="cursor-pointer font-bold text-black hover:text-[#0F4C81] select-none">
+        Need test credentials? View Demo Portal Accounts
+      </summary>
+      <div class="mt-3 space-y-2">
+        <div class="flex items-center justify-between gap-2 py-1.5 border-t border-slate-200">
+          <span class="font-mono text-black"><strong class="text-[#059669]">Attendee:</strong> attendee@sportsphere.cloud / Attendee@123</span>
+          <button type="button" onclick="fillDemo('attendee@sportsphere.cloud','Attendee@123')" class="px-2.5 py-1 rounded bg-[#0F4C81] text-white font-bold">Fill</button>
+        </div>
+        <div class="flex items-center justify-between gap-2 py-1.5 border-t border-slate-200">
+          <span class="font-mono text-black"><strong class="text-[#0F4C81]">Organizer:</strong> organizer@sportsphere.cloud / Organizer@123</span>
+          <button type="button" onclick="fillDemo('organizer@sportsphere.cloud','Organizer@123')" class="px-2.5 py-1 rounded bg-[#0F4C81] text-white font-bold">Fill</button>
+        </div>
+        <div class="flex items-center justify-between gap-2 py-1.5 border-t border-slate-200">
+          <span class="font-mono text-black"><strong class="text-[#B45309]">Admin:</strong> admin@sportsphere.cloud / Admin@123</span>
+          <button type="button" onclick="fillDemo('admin@sportsphere.cloud','Admin@123')" class="px-2.5 py-1 rounded bg-[#0F4C81] text-white font-bold">Fill</button>
+        </div>
+      </div>
+    </details>
   </section>
 </div>
 {% endblock %}
+
 {% block scripts %}
 <script>
-function fillDemoLogin(email, pwd) {
+function fillDemo(email, pwd) {
   document.getElementById('email').value = email;
   document.getElementById('password').value = pwd;
 }
+
+document.getElementById('togglePwdBtn').addEventListener('click', function () {
+  const pwd = document.getElementById('password');
+  const isHidden = pwd.type === 'password';
+  pwd.type = isHidden ? 'text' : 'password';
+  this.textContent = isHidden ? 'Hide' : 'Show';
+});
+
+const roleCredHints = {
+  attendee: 'attendee@sportsphere.cloud',
+  organizer: 'organizer@sportsphere.cloud',
+  admin: 'admin@sportsphere.cloud'
+};
+
+document.querySelectorAll('.role-tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.role-tab').forEach(b => {
+      b.className = 'role-tab py-2 rounded-lg text-black hover:bg-slate-200 transition';
+    });
+    btn.className = 'role-tab py-2 rounded-lg bg-[#0F4C81] text-white transition';
+    const role = btn.dataset.roleTab;
+    document.getElementById('email').placeholder = roleCredHints[role] || 'name@domain.com';
+  });
+});
 </script>
 {% endblock %}

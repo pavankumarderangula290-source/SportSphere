@@ -4,67 +4,156 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}SportSphere — Official Sports Event &amp; Ticketing Portal{% endblock %}</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background-color: #FFFFFF;
+      color: #000000;
+    }
+    h1, h2, h3, h4, .font-display {
+      font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+      letter-spacing: -0.02em;
+    }
+    code, .font-mono {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #ffffff !important; color: #000000 !important; }
+      .print-card { border: 2px solid #000000 !important; background: #ffffff !important; color: #000000 !important; }
+    }
+  </style>
 </head>
-<body>
-  <div class="top-strip">
-    <div class="container top-strip-inner">
-      <span>
-        <span class="live-dot"></span>
-        <strong>OFFICIAL PORTAL</strong> · Real-Time Cloud Ticketing &amp; Event Operations
-      </span>
-      <span id="liveSyncStatus">
-        Database: <strong>{{ storage_backend|upper }}</strong> · Region: {{ aws_region }} · Sync: <span id="syncClock">Live</span>
-      </span>
+<body class="bg-white text-black min-h-screen flex flex-col antialiased selection:bg-emerald-200 selection:text-black">
+  <!-- Official Authority Top Bar -->
+  <div class="no-print bg-[#0F172A] text-white text-[11px] sm:text-xs">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <span class="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span class="font-bold tracking-wide">SPORTSPHERE OFFICIAL PORTAL</span>
+        <span class="hidden md:inline text-slate-400">|</span>
+        <span class="hidden md:inline text-slate-300">Live Stadium Seat Map · Atomic DynamoDB Locking · Amazon SNS Alerts</span>
+      </div>
+      <div class="flex items-center gap-2 sm:gap-3">
+        <span class="px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-[10px] sm:text-[11px] font-medium">
+          AWS: <strong class="text-emerald-400">{{ 'MOTO MOCK' if use_local_mock else 'LIVE AWS' }}</strong>
+        </span>
+        <span class="hidden sm:inline text-slate-300">Sync: <span id="syncClock" class="text-white font-mono">Live</span></span>
+      </div>
     </div>
   </div>
 
-  <header class="navbar">
-    <div class="container nav-inner">
-      <a href="{{ url_for('events.index') }}" class="brand">
-        <span class="brand-badge">S</span>
-        <span>SportSphere</span>
-      </a>
+  <!-- Crisp White Official Navbar -->
+  <header class="no-print sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-5 lg:gap-7">
+        <a href="{{ url_for('events.index') }}" class="flex items-center">
+          <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="SportSphere Official Logo" class="h-9 sm:h-10 w-auto">
+        </a>
 
-      <nav class="nav-links">
-        <a href="{{ url_for('events.index') }}" class="{% if request.blueprint == 'events' %}active{% endif %}">Events</a>
-        {% if current_user %}
-          <a href="{{ url_for('bookings.my_tickets') }}" class="{% if request.blueprint == 'bookings' %}active{% endif %}">My Tickets</a>
-          {% if current_user.role in ('organizer', 'admin') %}
-            <a href="{{ url_for('organizer.dashboard') }}" class="{% if request.blueprint == 'organizer' %}active{% endif %}">Organizer Studio</a>
+        <nav class="hidden lg:flex items-center gap-6 text-sm font-semibold">
+          <a href="{{ url_for('events.index') }}" class="{% if request.endpoint == 'events.index' %}text-[#0F4C81] border-b-2 border-[#0F4C81] pb-1{% else %}text-slate-700 hover:text-black{% endif %} transition">
+            Matches
+          </a>
+          {% if current_user.is_authenticated %}
+            <a href="{{ url_for('bookings.my_tickets') }}" class="{% if request.blueprint == 'bookings' %}text-[#0F4C81] border-b-2 border-[#0F4C81] pb-1{% else %}text-slate-700 hover:text-black{% endif %} transition">
+              My Tickets
+            </a>
+            {% if current_user.has_role('organizer', 'admin') %}
+              <a href="{{ url_for('events.organizer_portal') }}" class="{% if 'organizer' in (request.endpoint or '') %}text-[#0F4C81] border-b-2 border-[#0F4C81] pb-1{% else %}text-slate-700 hover:text-black{% endif %} transition">
+                Organizer Portal
+              </a>
+            {% endif %}
+            {% if current_user.has_role('admin') %}
+              <a href="{{ url_for('admin.dashboard') }}" class="{% if request.endpoint == 'admin.dashboard' %}text-[#B45309] border-b-2 border-[#B45309] pb-1{% else %}text-slate-700 hover:text-black{% endif %} transition">
+                Admin Overview
+              </a>
+              <a href="{{ url_for('admin.shows_control') }}" class="{% if request.endpoint == 'admin.shows_control' %}text-[#B45309] border-b-2 border-[#B45309] pb-1{% else %}text-slate-700 hover:text-black{% endif %} transition">
+                Manage Shows
+              </a>
+              <a href="{{ url_for('admin.bookings_control') }}" class="{% if request.endpoint == 'admin.bookings_control' %}text-[#B45309] border-b-2 border-[#B45309] pb-1{% else %}text-slate-700 hover:text-black{% endif %} transition">
+                Manage Bookings
+              </a>
+            {% endif %}
           {% endif %}
-          {% if current_user.role == 'admin' %}
-            <a href="{{ url_for('admin.dashboard') }}" class="{% if request.blueprint == 'admin' %}active{% endif %}">Admin Command</a>
-          {% endif %}
-        {% endif %}
-      </nav>
+        </nav>
+      </div>
 
-      <div class="nav-user">
-        <span class="badge badge-sport" title="Active Database Backend">
-          DB: {{ storage_backend|upper }}
-        </span>
-        {% if current_user %}
-          <span style="font-size: 0.88rem; color: #000000;">
-            {{ current_user.name }} <strong style="color: var(--primary);">({{ current_user.role|upper }})</strong>
-          </span>
-          <form method="POST" action="{{ url_for('auth.logout') }}" style="display:inline;">
-            <button type="submit" class="btn btn-outline btn-sm">Sign Out</button>
+      <div class="flex items-center gap-2 sm:gap-3">
+        {% if current_user.is_authenticated %}
+          <div class="hidden md:flex items-center gap-2 text-xs bg-slate-100 border border-slate-200 px-3 py-1.5 rounded-full">
+            <span class="text-black font-semibold">{{ current_user.name }}</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-100 text-emerald-800 border border-emerald-200">
+              {{ current_user.role }}
+            </span>
+          </div>
+          <form method="POST" action="{{ url_for('auth.logout') }}" class="hidden sm:block">
+            <button type="submit" class="px-3.5 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-xs font-bold text-black transition">
+              Sign Out
+            </button>
           </form>
         {% else %}
-          <a href="{{ url_for('auth.login') }}" class="btn btn-outline btn-sm">Sign In</a>
-          <a href="{{ url_for('auth.register') }}" class="btn btn-primary btn-sm">Register</a>
+          <a href="{{ url_for('auth.login') }}" class="px-3.5 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-xs font-bold text-black transition">
+            Sign In
+          </a>
+          <a href="{{ url_for('auth.register') }}" class="hidden sm:inline-block px-4 py-1.5 rounded-lg bg-[#0F4C81] hover:bg-[#0A365C] text-white text-xs font-bold transition shadow-sm">
+            Get Started
+          </a>
         {% endif %}
+
+        <!-- Mobile & Tablet Menu Toggle -->
+        <button type="button" id="mobileMenuBtn" aria-label="Toggle Menu"
+                class="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg border border-slate-300 bg-white text-black hover:bg-slate-100 font-bold">
+          ☰
+        </button>
       </div>
+    </div>
+
+    <!-- Mobile & Tablet Navigation Drawer -->
+    <div id="mobileNavDrawer" class="hidden lg:hidden border-t border-slate-200 bg-white px-4 py-3 space-y-2 text-sm shadow-md">
+      <a href="{{ url_for('events.index') }}" class="block py-2 px-3 rounded-lg hover:bg-slate-100 text-black font-semibold">Matches</a>
+      {% if current_user.is_authenticated %}
+        <a href="{{ url_for('bookings.my_tickets') }}" class="block py-2 px-3 rounded-lg hover:bg-slate-100 text-black font-semibold">My Tickets</a>
+        {% if current_user.has_role('organizer', 'admin') %}
+          <a href="{{ url_for('events.organizer_portal') }}" class="block py-2 px-3 rounded-lg hover:bg-slate-100 text-black font-semibold">Organizer Portal</a>
+        {% endif %}
+        {% if current_user.has_role('admin') %}
+          <a href="{{ url_for('admin.dashboard') }}" class="block py-2 px-3 rounded-lg hover:bg-slate-100 text-[#B45309] font-semibold">Admin Overview</a>
+          <a href="{{ url_for('admin.shows_control') }}" class="block py-2 px-3 rounded-lg hover:bg-slate-100 text-[#B45309] font-semibold">Manage Shows</a>
+          <a href="{{ url_for('admin.bookings_control') }}" class="block py-2 px-3 rounded-lg hover:bg-slate-100 text-[#B45309] font-semibold">Manage Bookings</a>
+        {% endif %}
+        <div class="pt-2 border-t border-slate-200 flex items-center justify-between">
+          <span class="text-xs text-slate-600">{{ current_user.name }} ({{ current_user.role }})</span>
+          <form method="POST" action="{{ url_for('auth.logout') }}">
+            <button type="submit" class="px-3 py-1 rounded-lg border border-slate-300 text-xs font-bold text-black">Sign Out</button>
+          </form>
+        </div>
+      {% else %}
+        <a href="{{ url_for('auth.register') }}" class="block py-2 px-3 rounded-lg bg-[#0F4C81] text-white font-bold text-center">Create Account</a>
+      {% endif %}
     </div>
   </header>
 
-  <main>
-    <div class="container">
+  <!-- Clean Light Content Surface -->
+  <main class="flex-1 bg-[#F8FAFC]">
+    <div class="max-w-7xl w-full mx-auto px-3 sm:px-6 py-5 sm:py-8">
       {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
-          <div class="alerts" id="flashAlerts">
+          <div class="no-print space-y-2.5 mb-5">
             {% for category, message in messages %}
-              <div class="alert alert-{{ category }}">{{ message }}</div>
+              <div class="px-4 py-3 rounded-xl border text-xs sm:text-sm font-semibold
+                {% if category == 'success' %}bg-emerald-50 border-emerald-300 text-emerald-900
+                {% elif category == 'danger' %}bg-rose-50 border-rose-300 text-rose-900
+                {% elif category == 'warning' %}bg-amber-50 border-amber-300 text-amber-900
+                {% else %}bg-blue-50 border-blue-300 text-blue-900{% endif %}">
+                {{ message }}
+              </div>
             {% endfor %}
           </div>
         {% endif %}
@@ -74,13 +163,20 @@
     </div>
   </main>
 
-  <footer>
-    <div class="container" style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
-      <span><strong>SportSphere Official Platform</strong> · Flask + Render PostgreSQL / AWS DynamoDB + SNS</span>
-      <span>System Status: <a href="{{ url_for('api.health') }}">/api/health</a></span>
+  <footer class="no-print border-t border-slate-200 bg-white py-5 text-xs text-slate-600">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 flex flex-wrap items-center justify-between gap-3">
+      <span><strong class="text-black">SportSphere Official</strong> · Cloud Sports Ticketing Platform (Flask · Amazon DynamoDB · Amazon SNS · Render)</span>
+      <a href="{{ url_for('health') }}" class="text-[#0F4C81] hover:underline font-mono font-semibold">/health</a>
     </div>
   </footer>
 
+  <script>
+    const mBtn = document.getElementById('mobileMenuBtn');
+    const mDrawer = document.getElementById('mobileNavDrawer');
+    if (mBtn && mDrawer) {
+      mBtn.addEventListener('click', () => mDrawer.classList.toggle('hidden'));
+    }
+  </script>
   <script src="{{ url_for('static', filename='js/realtime.js') }}"></script>
   {% block scripts %}{% endblock %}
 </body>

@@ -1,11 +1,15 @@
 {% extends "base.html" %}
-{% block title %}Not Found — SportSphere{% endblock %}
+{% block title %}404 Not Found — SportSphere{% endblock %}
 
 {% block content %}
-<div class="card" style="max-width:520px; margin:3rem auto; text-align:center;">
-  <span class="badge badge-warning">404 Not Found</span>
-  <h1>Page or Event Not Found</h1>
-  <p style="color:var(--muted);">The requested sports event or route does not exist.</p>
-  <div><a href="{{ url_for('events.index') }}" class="btn btn-primary">Return to Events</a></div>
+<div class="max-w-lg mx-auto bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-4 my-8 shadow-sm">
+  <span class="px-3 py-1 rounded-full text-xs font-bold uppercase bg-amber-100 text-amber-800 border border-amber-200">
+    404 Not Found
+  </span>
+  <h1 class="text-2xl font-extrabold text-black">Match or Page Not Found</h1>
+  <p class="text-sm text-slate-600">The requested match or route is unavailable or does not exist.</p>
+  <a href="{{ url_for('events.index') }}" class="inline-block px-5 py-2.5 rounded-xl bg-[#0F4C81] text-white font-bold text-sm">
+    Back to Matches
+  </a>
 </div>
 {% endblock %}

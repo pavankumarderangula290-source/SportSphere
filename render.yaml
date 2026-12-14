@@ -1,27 +1,31 @@
-databases:
-  - name: sportsphere-db
-    databaseName: sportsphere
-    user: sportsphere_user
-    plan: free
-
 services:
   - type: web
-    name: sportsphere-web
+    name: sportsphere
     runtime: python
     plan: free
-    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
-    startCommand: gunicorn --workers 2 --threads 4 --bind 0.0.0.0:$PORT wsgi:app
-    healthCheckPath: /api/health
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn "app:create_app()" --workers 4 --bind 0.0.0.0:$PORT
+    healthCheckPath: /health
     envVars:
       - key: FLASK_ENV
         value: production
-      - key: STORAGE_BACKEND
-        value: postgres
+      - key: USE_LOCAL_MOCK
+        value: "False"
       - key: SECRET_KEY
         generateValue: true
+      - key: AWS_REGION
+        value: us-east-1
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: SNS_TOPIC_ARN
+        sync: false
+      - key: DYNAMODB_USERS_TABLE
+        value: SportSphere_Users
+      - key: DYNAMODB_EVENTS_TABLE
+        value: SportSphere_Events
+      - key: DYNAMODB_BOOKINGS_TABLE
+        value: SportSphere_Bookings
       - key: SEED_DEMO_DATA
-        value: "true"
-      - key: DATABASE_URL
-        fromDatabase:
-          name: sportsphere-db
-          property: connectionString
+        value: "False"

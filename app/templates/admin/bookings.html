@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}Admin Ticket Bookings Control — SportSphere{% endblock %}
+
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-4 mb-8">
+  <div>
+    <h1 class="text-2xl sm:text-3xl font-extrabold text-black">Ticket Bookings Control</h1>
+    <p class="text-sm text-slate-600 mt-1">Verify digital QR passes at stadium gates, issue refunds with seat restoration, and export full manifests.</p>
+  </div>
+  <div class="flex flex-wrap gap-2">
+    <a href="{{ url_for('admin.dashboard') }}" class="px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-black hover:bg-slate-100">← Admin Overview</a>
+    <a href="{{ url_for('admin.shows_control') }}" class="px-4 py-2 rounded-xl bg-[#0F4C81] text-white text-xs font-extrabold">Manage Shows</a>
+    <a href="{{ url_for('admin.export_all_bookings_csv') }}" class="px-4 py-2 rounded-xl bg-[#059669] text-white text-xs font-extrabold">⬇ Export All CSV</a>
+  </div>
+</div>
+
+<!-- Booking KPIs -->
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+  <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+    <div class="text-xs uppercase font-bold text-slate-500">Total Bookings</div>
+    <div class="text-3xl font-black text-black mt-1">{{ total_bookings }}</div>
+  </div>
+  <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+    <div class="text-xs uppercase font-bold text-slate-500">Confirmed / Checked In</div>
+    <div class="text-3xl font-black text-[#059669] mt-1">{{ confirmed_cnt }} <span class="text-base text-[#0F4C81]">({{ checked_in_cnt }} in)</span></div>
+  </div>
+  <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+    <div class="text-xs uppercase font-bold text-slate-500">Cancelled / Refunded</div>
+    <div class="text-3xl font-black text-rose-700 mt-1">{{ cancelled_cnt }}</div>
+  </div>
+  <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+    <div class="text-xs uppercase font-bold text-slate-500">Confirmed Gross Paid</div>
+    <div class="text-3xl font-black text-[#0F4C81] mt-1">₹{{ "{:,.2f}".format(confirmed_rev) }}</div>
+  </div>
+</div>
+
+<!-- Search & Status Filter -->
+<section class="bg-white border border-slate-200 rounded-2xl p-4 mb-6 shadow-sm">
+  <form method="GET" class="flex flex-wrap gap-3 items-center">
+    <input type="text" name="q" value="{{ search_query }}" placeholder="Search pass code (SSP-...), attendee email, or event..."
+           class="flex-1 min-w-[240px] bg-white border border-slate-300 rounded-xl px-4 py-2 text-sm text-black">
+    <select name="status" class="bg-white border border-slate-300 rounded-xl px-4 py-2 text-sm text-black">
+      <option value="all" {% if status_filter == 'all' %}selected{% endif %}>All Statuses</option>
+      <option value="confirmed" {% if status_filter == 'confirmed' %}selected{% endif %}>Confirmed</option>
+      <option value="cancelled" {% if status_filter == 'cancelled' %}selected{% endif %}>Cancelled</option>
+    </select>
+    <button type="submit" class="px-4 py-2 rounded-xl bg-[#0F4C81] text-white font-bold text-sm">Filter</button>
+  </form>
+</section>
+
+<!-- Bookings Table -->
+<section class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
+  <div class="overflow-x-auto">
+    <table class="w-full text-left text-xs sm:text-sm">
+      <thead class="text-[11px] uppercase text-slate-600 bg-slate-50 border-b border-slate-200">
+        <tr>
+          <th class="py-3 px-2">Pass / Booking</th>
+          <th class="py-3 px-2">Attendee</th>
+          <th class="py-3 px-2">Event &amp; Seats</th>
+          <th class="py-3 px-2">Payment</th>
+          <th class="py-3 px-2">Status</th>
+          <th class="py-3 px-2">Admin Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-200">
+        {% for b in bookings %}
+          <tr>
+            <td class="py-3 px-2">
+              <div class="font-mono font-bold text-[#0F4C81]">{{ b.booking_code }}</div>
+              <div class="text-xs text-slate-600">{{ b.booking_id }}</div>
+            </td>
+            <td class="py-3 px-2">
+              <div class="font-bold text-black">{{ b.user_name }}</div>
+              <div class="text-xs text-slate-600">{{ b.user_email }}</div>
+            </td>
+            <td class="py-3 px-2">
+              <div class="font-semibold text-black">{{ b.event_title }}</div>
+              <div class="text-xs text-slate-600">{{ b.tier }} × {{ b.quantity }} · <span class="font-mono text-[#059669] font-bold">{{ b.get('seat_numbers', [])|join(', ') }}</span></div>
+            </td>
+            <td class="py-3 px-2">
+              <div class="font-bold text-black">₹{{ "{:,.2f}".format(b.total_amount) }}</div>
+              <div class="text-xs text-slate-600">{{ b.get('payment_ref', 'N/A') }}</div>
+            </td>
+            <td class="py-3 px-2">
+              {% if b.checked_in %}
+                <span class="px-2.5 py-1 rounded-full text-[11px] font-bold uppercase bg-blue-100 text-blue-900">Checked In</span>
+              {% elif b.status == 'confirmed' %}
+                <span class="px-2.5 py-1 rounded-full text-[11px] font-bold uppercase bg-emerald-100 text-emerald-900">Confirmed</span>
+              {% else %}
+                <span class="px-2.5 py-1 rounded-full text-[11px] font-bold uppercase bg-rose-100 text-rose-800">{{ b.status }}</span>
+              {% endif %}
+            </td>
+            <td class="py-3 px-2">
+              <div class="flex flex-wrap gap-1.5">
+                {% if b.status == 'confirmed' and not b.checked_in %}
+                  <form method="POST" action="{{ url_for('admin.admin_checkin_booking', booking_id=b.booking_id) }}">
+                    <button type="submit" class="px-2.5 py-1 rounded-lg bg-blue-100 hover:bg-blue-200 text-blue-900 text-xs font-bold">Check In</button>
+                  </form>
+                {% endif %}
+                {% if b.status == 'confirmed' %}
+                  <form method="POST" action="{{ url_for('admin.admin_refund_booking', booking_id=b.booking_id) }}">
+                    <button type="submit" class="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-900 text-xs font-bold">Refund &amp; Cancel</button>
+                  </form>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
