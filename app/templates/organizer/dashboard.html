@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+{% block title %}Organizer Studio — SportSphere{% endblock %}
+
+{% block content %}
+<div style="margin-bottom:1.5rem;">
+  <h1>Organizer Studio</h1>
+  <p style="color:var(--muted);">Launch events, validate gate passes, and broadcast real-time SNS alerts to attendees.</p>
+</div>
+
+<div class="grid grid-4" style="margin-bottom:1.75rem;">
+  <div class="kpi-card">
+    <div class="kpi-label">Managed Events</div>
+    <div class="kpi-value">{{ events|length }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Tickets Sold</div>
+    <div class="kpi-value" style="color:var(--primary);">{{ total_tickets_sold }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Gross Revenue</div>
+    <div class="kpi-value" style="color:var(--accent);">${{ "%.2f"|format(total_revenue) }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Recent Bookings</div>
+    <div class="kpi-value">{{ bookings|length }}</div>
+  </div>
+</div>
+
+<div class="grid grid-2" style="margin-bottom:1.75rem;">
+  <section class="card">
+    <h2>Create Sports Event</h2>
+    <form method="POST" action="{{ url_for('organizer.create') }}">
+      <div class="form-group">
+        <label for="title">Event Title</label>
+        <input id="title" type="text" name="title" placeholder="National Derby Semi-Final" required>
+      </div>
+      <div class="grid grid-2" style="gap:0.75rem;">
+        <div class="form-group">
+          <label for="sport">Sport</label>
+          <select id="sport" name="sport">
+            {% for cat in categories %}
+              <option value="{{ cat }}">{{ cat }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="event_date">Date &amp; Time (UTC)</label>
+          <input id="event_date" type="text" name="event_date" placeholder="2026-12-28 19:00" required>
+        </div>
+      </div>
+      <div class="grid grid-2" style="gap:0.75rem;">
+        <div class="form-group">
+          <label for="venue">Venue</label>
+          <input id="venue" type="text" name="venue" placeholder="Apex Stadium" required>
+        </div>
+        <div class="form-group">
+          <label for="city">City</label>
+          <input id="city" type="text" name="city" placeholder="Seattle, WA" required>
+        </div>
+      </div>
+      <div class="form-group">
+        <label for="description">Description</label>
+        <textarea id="description" name="description" rows="2" placeholder="Event highlights and gate notes..." required></textarea>
+      </div>
+
+      <div class="grid grid-3" style="gap:0.65rem;">
+        <div class="form-group">
+          <label>VIP Seats / Price</label>
+          <input type="number" name="vip_capacity" value="50" min="0" required>
+          <input type="number" step="0.01" name="vip_price" value="220" min="1" required>
+        </div>
+        <div class="form-group">
+          <label>Premium Seats / Price</label>
+          <input type="number" name="premium_capacity" value="150" min="0" required>
+          <input type="number" step="0.01" name="premium_price" value="110" min="1" required>
+        </div>
+        <div class="form-group">
+          <label>Standard Seats / Price</label>
+          <input type="number" name="standard_capacity" value="400" min="0" required>
+          <input type="number" step="0.01" name="standard_price" value="45" min="1" required>
+        </div>
+      </div>
+
+      <button type="submit" class="btn btn-primary" style="width:100%;">Publish Event &amp; Notify SNS</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>Gate Pass Check-In</h2>
+    <p style="font-size:0.88rem; color:var(--muted);">
+      Verify an attendee's digital gate code (for example, <code>SSP-8492A1</code>) to mark entry.
+    </p>
+    <form method="POST" action="{{ url_for('organizer.checkin') }}">
+      <div class="form-group">
+        <label for="booking_code">Pass Code</label>
+        <input id="booking_code" type="text" name="booking_code" placeholder="SSP-XXXXXX" required>
+      </div>
+      <button type="submit" class="btn btn-success">Validate &amp; Check In</button>
+    </form>
+
+    <hr style="border-color:var(--border); margin:0.5rem 0;">
+
+    <h3>Broadcast SNS Event Alert</h3>
+    {% if events %}
+      <form method="POST" action="{{ url_for('organizer.broadcast', event_id=events[0].event_id) }}" id="snsBroadcastForm">
+        <div class="form-group">
+          <label for="broadcast_event">Target Event</label>
+          <select id="broadcast_event" onchange="document.getElementById('snsBroadcastForm').action='/organizer/events/' + this.value + '/broadcast';">
+            {% for ev in events %}
+              <option value="{{ ev.event_id }}">{{ ev.event_id }} — {{ ev.title }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="subject">Alert Subject</label>
+          <input id="subject" type="text" name="subject" placeholder="Gate B2 Open Early" required>
+        </div>
+        <div class="form-group">
+          <label for="message">Message Body</label>
+          <textarea id="message" name="message" rows="2" placeholder="Gates open 90 minutes before kickoff." required></textarea>
+        </div>
+        <button type="submit" class="btn btn-outline">Send Amazon SNS Broadcast</button>
+      </form>
+    {% endif %}
+  </section>
+</div>
+
+<section class="card" style="margin-bottom:1.75rem;">
+  <h2>Your Events</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Event</th>
+          <th>Sport</th>
+          <th>Status</th>
+          <th>Remaining</th>
+          <th>Sold</th>
+          <th>Revenue</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ev in events %}
+          <tr>
+            <td><code>{{ ev.event_id }}</code></td>
+            <td><a href="{{ url_for('events.detail', event_id=ev.event_id) }}">{{ ev.title }}</a></td>
+            <td>{{ ev.sport }}</td>
+            <td><span class="badge {% if ev.status == 'published' %}badge-success{% else %}badge-warning{% endif %}">{{ ev.status }}</span></td>
+            <td>{{ ev.available_tickets }} / {{ ev.total_capacity }}</td>
+            <td>{{ ev.tickets_sold }}</td>
+            <td>${{ "%.2f"|format(ev.revenue) }}</td>
+            <td>
+              <form method="POST" action="{{ url_for('organizer.update_status', event_id=ev.event_id) }}" style="display:flex; gap:0.35rem;">
+                <select name="status">
+                  <option value="published" {% if ev.status == 'published' %}selected{% endif %}>published</option>
+                  <option value="draft" {% if ev.status == 'draft' %}selected{% endif %}>draft</option>
+                  <option value="cancelled" {% if ev.status == 'cancelled' %}selected{% endif %}>cancelled</option>
+                </select>
+                <button type="submit" class="btn btn-outline btn-sm">Update</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Recent Attendee Reservations</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Pass Code</th>
+          <th>Attendee</th>
+          <th>Event</th>
+          <th>Tier × Qty</th>
+          <th>Total</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for b in bookings %}
+          <tr>
+            <td><code>{{ b.booking_code }}</code></td>
+            <td>{{ b.user_name }}</td>
+            <td>{{ b.event_title }}</td>
+            <td>{{ b.tier }} × {{ b.quantity }}</td>
+            <td>${{ "%.2f"|format(b.total_amount) }}</td>
+            <td>
+              {% if b.checked_in %}
+                <span class="badge badge-success">checked in</span>
+              {% elif b.status == 'confirmed' %}
+                <span class="badge badge-sport">confirmed</span>
+              {% else %}
+                <span class="badge badge-danger">{{ b.status }}</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

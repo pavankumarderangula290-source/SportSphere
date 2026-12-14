@@ -1,0 +1,47 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "SportSphereDynamoDBTableAndIndexAccess",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:GetItem",
+        "dynamodb:PutItem",
+        "dynamodb:UpdateItem",
+        "dynamodb:Query",
+        "dynamodb:Scan"
+      ],
+      "Resource": [
+        "arn:aws:dynamodb:*:*:table/SportSphere_Users",
+        "arn:aws:dynamodb:*:*:table/SportSphere_Users/index/*",
+        "arn:aws:dynamodb:*:*:table/SportSphere_Events",
+        "arn:aws:dynamodb:*:*:table/SportSphere_Events/index/*",
+        "arn:aws:dynamodb:*:*:table/SportSphere_Bookings",
+        "arn:aws:dynamodb:*:*:table/SportSphere_Bookings/index/*",
+        "arn:aws:dynamodb:*:*:table/SportSphere_AuditLogs",
+        "arn:aws:dynamodb:*:*:table/SportSphere_AuditLogs/index/*"
+      ]
+    },
+    {
+      "Sid": "SportSphereSNSPublishAccess",
+      "Effect": "Allow",
+      "Action": [
+        "sns:Publish"
+      ],
+      "Resource": [
+        "arn:aws:sns:*:*:SportSphere-Notifications"
+      ]
+    },
+    {
+      "Sid": "SportSphereCloudWatchLogsScoped",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
+      "Resource": [
+        "arn:aws:logs:*:*:log-group:/sportsphere/*:*"
+      ]
+    }
+  ]
+}

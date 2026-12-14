@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}{{ event.title }} — SportSphere{% endblock %}
+
+{% block content %}
+<div style="margin-bottom:1rem;">
+  <a href="{{ url_for('events.index') }}">← Back to Events</a>
+</div>
+
+<div class="grid grid-2">
+  <section class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <span class="badge badge-sport">{{ event.sport }}</span>
+      <span class="badge {% if event.status == 'published' %}badge-success{% else %}badge-warning{% endif %}">{{ event.status }}</span>
+    </div>
+    <h1 style="font-size:1.7rem;">{{ event.title }}</h1>
+    <p style="color:var(--muted);">{{ event.description }}</p>
+
+    <div class="kpi-card">
+      <div><strong>Venue:</strong> {{ event.venue }}, {{ event.city }}</div>
+      <div><strong>Date &amp; Time:</strong> {{ event.event_date }} UTC</div>
+      <div><strong>Organizer:</strong> {{ event.organizer_name }}</div>
+      <div><strong>Remaining Total Seats:</strong> {{ event.available_tickets }} / {{ event.total_capacity }}</div>
+    </div>
+
+    <h3 style="margin-top:0.5rem;">Live Tier Availability</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Tier</th>
+            <th>Price</th>
+            <th>Available</th>
+            <th>Capacity</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for tier_name in ["VIP", "Premium", "Standard"] %}
+            {% set t = event.tiers[tier_name] %}
+            <tr>
+              <td><strong>{{ tier_name }}</strong></td>
+              <td>${{ "%.2f"|format(t.price) }}</td>
+              <td>{{ t.available }}</td>
+              <td>{{ t.capacity }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Book Digital Passes</h2>
+    <p style="font-size:0.9rem; color:var(--muted);">
+      Bookings execute an atomic inventory check in DynamoDB to prevent overselling and dispatch an instant Amazon SNS pass confirmation.
+    </p>
+
+    {% if current_user %}
+      {% if event.status == 'published' and event.available_tickets > 0 %}
+        <form method="POST" action="{{ url_for('bookings.create_booking', event_id=event.event_id) }}">
+          <div class="form-group">
+            <label for="tier">Seating Tier</label>
+            <select id="tier" name="tier" required>
+              {% for tier_name in ["VIP", "Premium", "Standard"] %}
+                {% set t = event.tiers[tier_name] %}
+                <option value="{{ tier_name }}" {% if t.available == 0 %}disabled{% endif %}>
+                  {{ tier_name }} — ${{ "%.2f"|format(t.price) }} ({{ t.available }} left)
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="quantity">Ticket Quantity (1–10)</label>
+            <input type="number" id="quantity" name="quantity" min="1" max="10" value="1" required>
+          </div>
+
+          <button type="submit" class="btn btn-success" style="width:100%;">
+            Confirm Atomic Reservation
+          </button>
+        </form>
+      {% else %}
+        <div class="alert alert-warning">
+          This event is currently unavailable or sold out.
+        </div>
+      {% endif %}
+    {% else %}
+      <div class="alert alert-info">
+        Sign in as an attendee to reserve seats for this event.
+      </div>
+      <a href="{{ url_for('auth.login', next=request.path) }}" class="btn btn-primary">Sign In to Book</a>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

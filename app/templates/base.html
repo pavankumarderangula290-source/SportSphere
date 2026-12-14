@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}SportSphere — Cloud Sports Event & Ticketing Platform{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a href="{{ url_for('events.index') }}" class="brand">
+        <span class="brand-badge">S</span>
+        <span>SportSphere</span>
+      </a>
+
+      <nav class="nav-links">
+        <a href="{{ url_for('events.index') }}" class="{% if request.blueprint == 'events' %}active{% endif %}">Events</a>
+        {% if current_user %}
+          <a href="{{ url_for('bookings.my_tickets') }}" class="{% if request.blueprint == 'bookings' %}active{% endif %}">My Tickets</a>
+          {% if current_user.role in ('organizer', 'admin') %}
+            <a href="{{ url_for('organizer.dashboard') }}" class="{% if request.blueprint == 'organizer' %}active{% endif %}">Organizer Studio</a>
+          {% endif %}
+          {% if current_user.role == 'admin' %}
+            <a href="{{ url_for('admin.dashboard') }}" class="{% if request.blueprint == 'admin' %}active{% endif %}">Admin Command</a>
+          {% endif %}
+        {% endif %}
+      </nav>
+
+      <div class="nav-user">
+        <span class="badge badge-sport" title="Active storage/messaging engine">
+          AWS {{ storage_backend|upper }} · {{ aws_region }}
+        </span>
+        {% if current_user %}
+          <span style="font-size: 0.88rem; color: var(--muted);">
+            {{ current_user.name }} <strong style="color: var(--primary);">({{ current_user.role }})</strong>
+          </span>
+          <form method="POST" action="{{ url_for('auth.logout') }}" style="display:inline;">
+            <button type="submit" class="btn btn-outline btn-sm">Sign Out</button>
+          </form>
+        {% else %}
+          <a href="{{ url_for('auth.login') }}" class="btn btn-outline btn-sm">Sign In</a>
+          <a href="{{ url_for('auth.register') }}" class="btn btn-primary btn-sm">Register</a>
+        {% endif %}
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="container">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          <div class="alerts">
+            {% for category, message in messages %}
+              <div class="alert alert-{{ category }}">{{ message }}</div>
+            {% endfor %}
+          </div>
+        {% endif %}
+      {% endwith %}
+
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+
+  <footer>
+    <div class="container" style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
+      <span>SportSphere Cloud Platform · Flask + Amazon DynamoDB + Amazon SNS + EC2</span>
+      <span>Health Endpoint: <a href="{{ url_for('api.health') }}">/api/health</a></span>
+    </div>
+  </footer>
+</body>
+</html>
