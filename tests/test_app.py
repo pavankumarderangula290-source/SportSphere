@@ -59,6 +59,8 @@ class SportSphereTestCase(unittest.TestCase):
         self.assertNotIn(b"Select 2D", home.data)
         self.assertIn(b"mobileNavDrawer", home.data)
         self.assertIn(b"bg-white text-black", home.data)
+        self.assertIn(b"sportSphereSplash", home.data)
+        self.assertIn(b"ssArchDraw", home.data)
         self.assertIn(b"Plus Jakarta Sans", home.data)
         self.assertIn("₹".encode("utf-8"), home.data)
         self.assertIn(b"Mumbai Titans", home.data)

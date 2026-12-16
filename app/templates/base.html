@@ -23,6 +23,43 @@
     }
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* SportSphere Opening Logo Animation */
+    @keyframes ssShieldPop {
+      0% { opacity: 0; transform: scale(0.6) translateY(14px); }
+      65% { opacity: 1; transform: scale(1.06) translateY(-2px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    @keyframes ssArchDraw {
+      0% { stroke-dashoffset: 60; }
+      100% { stroke-dashoffset: 0; }
+    }
+    @keyframes ssSphereGlow {
+      0% { transform: scale(0.4); opacity: 0; }
+      60% { transform: scale(1.2); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    @keyframes ssRingPulse {
+      0% { transform: scale(0.85); opacity: 0.7; }
+      100% { transform: scale(1.45); opacity: 0; }
+    }
+    @keyframes ssTextReveal {
+      0% { opacity: 0; transform: translateY(10px); letter-spacing: 0.08em; }
+      100% { opacity: 1; transform: translateY(0); letter-spacing: -0.02em; }
+    }
+    @keyframes ssBarSweep {
+      0% { width: 0%; }
+      100% { width: 100%; }
+    }
+    .ss-anim-shield { animation: ssShieldPop 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+    .ss-anim-arch { stroke-dasharray: 60; stroke-dashoffset: 60; animation: ssArchDraw 0.7s ease-out 0.2s forwards; }
+    .ss-anim-sphere { transform-origin: 24px 24.5px; animation: ssSphereGlow 0.55s ease-out 0.35s both; }
+    .ss-anim-ring { transform-origin: center; animation: ssRingPulse 1.1s ease-out 0.45s infinite; }
+    .ss-anim-text { animation: ssTextReveal 0.65s ease-out 0.4s both; }
+    .ss-anim-bar { animation: ssBarSweep 1.25s cubic-bezier(0.4, 0, 0.2, 1) 0.15s forwards; }
+    .ss-nav-logo { transition: transform 0.25s ease; }
+    .ss-nav-logo:hover { transform: scale(1.04); }
+
     @media print {
       .no-print { display: none !important; }
       body { background: #ffffff !important; color: #000000 !important; }
@@ -31,6 +68,65 @@
   </style>
 </head>
 <body class="bg-white text-black min-h-screen flex flex-col antialiased selection:bg-emerald-200 selection:text-black">
+  <!-- SportSphere Opening Logo Splash Animation -->
+  <div id="sportSphereSplash"
+       class="no-print hidden fixed inset-0 z-50 bg-white flex-col items-center justify-center gap-5 transition-all duration-500">
+    <div class="relative flex items-center justify-center">
+      <div class="ss-anim-ring absolute w-28 h-28 rounded-full border-2 border-emerald-400"></div>
+      <svg viewBox="0 0 48 48" class="ss-anim-shield w-24 h-24 drop-shadow-xl" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="splashShield" x1="0" y1="0" x2="44" y2="44" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#0F4C81"/>
+            <stop offset="100%" stop-color="#059669"/>
+          </linearGradient>
+          <linearGradient id="splashGold" x1="10" y1="10" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#FBBF24"/>
+            <stop offset="100%" stop-color="#D97706"/>
+          </linearGradient>
+        </defs>
+        <path d="M24 3L41 9.5V22.5C41 33.4 33.6 42.1 24 45C14.4 42.1 7 33.4 7 22.5V9.5L24 3Z" fill="#0F172A" stroke="url(#splashShield)" stroke-width="2.5"/>
+        <path class="ss-anim-arch" d="M13.5 27.5C15.5 20.5 19.5 17 24 17C28.5 17 32.5 20.5 34.5 27.5" stroke="#10B981" stroke-width="2.5" stroke-linecap="round"/>
+        <circle class="ss-anim-sphere" cx="24" cy="24.5" r="5" fill="url(#splashGold)"/>
+        <path d="M15 32.5H33" stroke="#34D399" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+    </div>
+
+    <div class="ss-anim-text text-center space-y-1">
+      <div class="font-display text-3xl sm:text-4xl font-extrabold text-black">
+        Sport<span class="text-[#059669]">Sphere</span>
+      </div>
+      <div class="text-[11px] font-bold tracking-[0.28em] text-slate-500 uppercase">Official Stadium Ticketing</div>
+    </div>
+
+    <div class="w-48 h-1.5 bg-slate-200 rounded-full overflow-hidden">
+      <div class="ss-anim-bar h-full bg-gradient-to-r from-[#0F4C81] via-[#059669] to-[#D97706] rounded-full"></div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      const splash = document.getElementById('sportSphereSplash');
+      if (!splash) return;
+      let isReload = false;
+      try {
+        const nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+        isReload = nav && nav.type === 'reload';
+      } catch (_e) {}
+
+      const shouldShow = window.location.pathname === '/' && (!sessionStorage.getItem('ss_splash_seen') || isReload);
+      if (shouldShow) {
+        sessionStorage.setItem('ss_splash_seen', '1');
+        splash.classList.remove('hidden');
+        splash.classList.add('flex');
+        setTimeout(() => {
+          splash.style.opacity = '0';
+          splash.style.transform = 'scale(1.03)';
+          splash.style.pointerEvents = 'none';
+          setTimeout(() => splash.remove(), 500);
+        }, 1400);
+      }
+    })();
+  </script>
+
   <!-- Official Authority Top Bar -->
   <div class="no-print bg-[#0F172A] text-white text-[11px] sm:text-xs">
     <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2">
@@ -53,7 +149,7 @@
   <header class="no-print sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm">
     <div class="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-3">
       <div class="flex items-center gap-5 lg:gap-7">
-        <a href="{{ url_for('events.index') }}" class="flex items-center">
+        <a href="{{ url_for('events.index') }}" class="flex items-center ss-nav-logo">
           <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="SportSphere Official Logo" class="h-9 sm:h-10 w-auto">
         </a>
 
