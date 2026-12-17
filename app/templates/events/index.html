@@ -23,12 +23,12 @@
     <span class="text-[#0F4C81] whitespace-nowrap">📍 CITY:</span>
     <div class="flex items-center gap-1.5 flex-nowrap sm:flex-wrap">
       <a href="{{ url_for('events.index', sport=selected_sport, q=search_query, date=selected_date) }}"
-         class="whitespace-nowrap px-3 py-1 rounded-full border text-xs transition {% if not selected_city %}bg-[#0F4C81] text-white border-[#0F4C81] font-bold{% else %}bg-slate-100 text-black border-slate-200 hover:bg-slate-200{% endif %}">
+         class="whitespace-nowrap inline-flex items-center min-h-[36px] px-3.5 py-1.5 rounded-full border text-xs transition {% if not selected_city %}bg-[#0F4C81] text-white border-[#0F4C81] font-bold{% else %}bg-slate-100 text-black border-slate-200 hover:bg-slate-200{% endif %}">
         All Cities
       </a>
       {% for c in cities %}
         <a href="{{ url_for('events.index', sport=selected_sport, q=search_query, city=c, date=selected_date) }}"
-           class="whitespace-nowrap px-3 py-1 rounded-full border text-xs transition {% if selected_city == c %}bg-[#0F4C81] text-white border-[#0F4C81] font-bold{% else %}bg-slate-100 text-black border-slate-200 hover:bg-slate-200{% endif %}">
+           class="whitespace-nowrap inline-flex items-center min-h-[36px] px-3.5 py-1.5 rounded-full border text-xs transition {% if selected_city == c %}bg-[#0F4C81] text-white border-[#0F4C81] font-bold{% else %}bg-slate-100 text-black border-slate-200 hover:bg-slate-200{% endif %}">
           {{ c }}
         </a>
       {% endfor %}
@@ -41,7 +41,7 @@
 <section class="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 mb-7 items-stretch">
   <!-- Moving Shows Banner Carousel -->
   {% if carousel_shows %}
-  <div id="showsCarousel" class="lg:col-span-7 relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-md flex flex-col justify-between">
+  <div id="showsCarousel" class="lg:col-span-7 relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-md flex flex-col justify-between touch-pan-y">
     <div class="relative overflow-hidden flex-1 min-h-[270px] sm:min-h-[340px]">
       <div id="carouselTrack" class="flex h-full transition-transform duration-700 ease-out" style="transform: translateX(0%);">
         {% for show in carousel_shows %}
@@ -91,11 +91,11 @@
 
       <!-- Prev / Next Controls -->
       <button type="button" id="carouselPrev" aria-label="Previous show"
-              class="absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/90 hover:bg-white text-black border border-slate-300 flex items-center justify-center font-black shadow transition">
+              class="absolute left-2.5 sm:left-3 top-1/3 sm:top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-white/90 hover:bg-white text-black border border-slate-300 flex items-center justify-center font-black shadow transition">
         ‹
       </button>
       <button type="button" id="carouselNext" aria-label="Next show"
-              class="absolute right-2.5 sm:right-3 top-1/2 -translate-y-1/2 z-20 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/90 hover:bg-white text-black border border-slate-300 flex items-center justify-center font-black shadow transition">
+              class="absolute right-2.5 sm:right-3 top-1/3 sm:top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-white/90 hover:bg-white text-black border border-slate-300 flex items-center justify-center font-black shadow transition">
         ›
       </button>
 
@@ -211,21 +211,21 @@
   <form method="GET" action="{{ url_for('events.index') }}" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
     <input type="hidden" name="sport" value="{{ selected_sport }}">
     <input type="text" name="q" value="{{ search_query }}" placeholder="Search team, match, or stadium..."
-           class="bg-white border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-black placeholder-slate-500 focus:outline-none focus:border-[#0F4C81]">
-    <select name="city" class="bg-white border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-black focus:outline-none focus:border-[#0F4C81]">
+           class="min-h-[44px] bg-white border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-black placeholder-slate-500 focus:outline-none focus:border-[#0F4C81]">
+    <select name="city" class="min-h-[44px] bg-white border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-black focus:outline-none focus:border-[#0F4C81]">
       <option value="">All Cities</option>
       {% for c in cities %}
         <option value="{{ c }}" {% if selected_city == c %}selected{% endif %}>{{ c }}</option>
       {% endfor %}
     </select>
     <input type="date" name="date" value="{{ selected_date }}"
-           class="bg-white border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-black focus:outline-none focus:border-[#0F4C81]">
+           class="min-h-[44px] bg-white border border-slate-300 rounded-xl px-4 py-2.5 text-sm text-black focus:outline-none focus:border-[#0F4C81]">
     <div class="flex gap-2">
-      <button type="submit" class="flex-1 bg-[#0F4C81] hover:bg-[#0A365C] text-white font-bold text-sm rounded-xl px-4 py-2.5 transition">
+      <button type="submit" class="min-h-[44px] flex-1 bg-[#0F4C81] hover:bg-[#0A365C] text-white font-bold text-sm rounded-xl px-4 py-2.5 transition">
         Find Matches
       </button>
       {% if search_query or selected_city or selected_date or selected_sport != 'All' %}
-        <a href="{{ url_for('events.index') }}" class="px-3.5 py-2.5 rounded-xl border border-slate-300 text-black hover:bg-slate-100 text-sm font-semibold">
+        <a href="{{ url_for('events.index') }}" class="min-h-[44px] inline-flex items-center px-3.5 py-2.5 rounded-xl border border-slate-300 text-black hover:bg-slate-100 text-sm font-semibold">
           Reset
         </a>
       {% endif %}
@@ -299,11 +299,11 @@
 
           {% if ev.available_seats > 0 %}
             <a href="{{ url_for('events.detail', event_id=ev.event_id) }}"
-               class="block w-full text-center py-2.5 rounded-xl bg-[#059669] hover:bg-emerald-700 text-white font-bold text-sm transition shadow-sm">
+               class="flex items-center justify-center min-h-[44px] w-full text-center py-2.5 rounded-xl bg-[#059669] hover:bg-emerald-700 text-white font-bold text-sm transition shadow-sm">
               Book Ticket
             </a>
           {% else %}
-            <button disabled class="block w-full text-center py-2.5 rounded-xl bg-slate-200 text-slate-500 font-bold text-sm cursor-not-allowed">
+            <button disabled class="min-h-[44px] block w-full text-center py-2.5 rounded-xl bg-slate-200 text-slate-500 font-bold text-sm cursor-not-allowed">
               Sold Out
             </button>
           {% endif %}

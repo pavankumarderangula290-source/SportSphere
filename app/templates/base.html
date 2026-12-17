@@ -70,10 +70,10 @@
 <body class="bg-white text-black min-h-screen flex flex-col antialiased selection:bg-emerald-200 selection:text-black">
   <!-- SportSphere Opening Logo Splash Animation -->
   <div id="sportSphereSplash"
-       class="no-print hidden fixed inset-0 z-50 bg-white flex-col items-center justify-center gap-5 transition-all duration-500">
+       class="no-print hidden fixed inset-0 z-50 bg-white flex-col items-center justify-center gap-4 px-6 transition-all duration-500">
     <div class="relative flex items-center justify-center">
-      <div class="ss-anim-ring absolute w-28 h-28 rounded-full border-2 border-emerald-400"></div>
-      <svg viewBox="0 0 48 48" class="ss-anim-shield w-24 h-24 drop-shadow-xl" fill="none" aria-hidden="true">
+      <div class="ss-anim-ring absolute w-24 h-24 sm:w-28 sm:h-28 rounded-full border-2 border-emerald-400"></div>
+      <svg viewBox="0 0 48 48" class="ss-anim-shield w-20 h-20 sm:w-24 sm:h-24 drop-shadow-xl" fill="none" aria-hidden="true">
         <defs>
           <linearGradient id="splashShield" x1="0" y1="0" x2="44" y2="44" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stop-color="#0F4C81"/>
@@ -95,12 +95,17 @@
       <div class="font-display text-3xl sm:text-4xl font-extrabold text-black">
         Sport<span class="text-[#059669]">Sphere</span>
       </div>
-      <div class="text-[11px] font-bold tracking-[0.28em] text-slate-500 uppercase">Official Stadium Ticketing</div>
+      <div class="text-[11px] font-bold tracking-[0.26em] text-slate-500 uppercase">Official Stadium Ticketing</div>
     </div>
 
-    <div class="w-48 h-1.5 bg-slate-200 rounded-full overflow-hidden">
+    <div class="w-44 sm:w-48 h-1.5 bg-slate-200 rounded-full overflow-hidden">
       <div class="ss-anim-bar h-full bg-gradient-to-r from-[#0F4C81] via-[#059669] to-[#D97706] rounded-full"></div>
     </div>
+
+    <button type="button" id="splashSkipBtn"
+            class="mt-2 px-4 py-1.5 rounded-full border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[11px] font-bold text-slate-700 transition">
+      Enter Portal →
+    </button>
   </div>
   <script>
     (function () {
@@ -112,17 +117,28 @@
         isReload = nav && nav.type === 'reload';
       } catch (_e) {}
 
-      const shouldShow = window.location.pathname === '/' && (!sessionStorage.getItem('ss_splash_seen') || isReload);
-      if (shouldShow) {
+      const firstOpenInTab = !sessionStorage.getItem('ss_splash_seen');
+      const openHome = window.location.pathname === '/' && (firstOpenInTab || isReload);
+      if (firstOpenInTab || openHome) {
         sessionStorage.setItem('ss_splash_seen', '1');
         splash.classList.remove('hidden');
         splash.classList.add('flex');
-        setTimeout(() => {
+        const dismiss = () => {
+          if (splash.dataset.closing) return;
+          splash.dataset.closing = '1';
           splash.style.opacity = '0';
           splash.style.transform = 'scale(1.03)';
           splash.style.pointerEvents = 'none';
-          setTimeout(() => splash.remove(), 500);
-        }, 1400);
+          setTimeout(() => splash.remove(), 450);
+        };
+        const skipBtn = document.getElementById('splashSkipBtn');
+        if (skipBtn) skipBtn.addEventListener('click', dismiss);
+        splash.addEventListener('click', (e) => {
+          if (e.target === splash) dismiss();
+        });
+        setTimeout(dismiss, 1300);
+      } else {
+        splash.remove();
       }
     })();
   </script>
@@ -205,33 +221,34 @@
 
         <!-- Mobile & Tablet Menu Toggle -->
         <button type="button" id="mobileMenuBtn" aria-label="Toggle Menu"
-                class="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg border border-slate-300 bg-white text-black hover:bg-slate-100 font-bold">
+                class="lg:hidden inline-flex items-center justify-center w-11 h-11 rounded-lg border border-slate-300 bg-white text-black hover:bg-slate-100 font-bold text-lg">
           ☰
         </button>
       </div>
     </div>
 
     <!-- Mobile & Tablet Navigation Drawer -->
-    <div id="mobileNavDrawer" class="hidden lg:hidden border-t border-slate-200 bg-white px-4 py-3 space-y-2 text-sm shadow-md">
-      <a href="{{ url_for('events.index') }}" class="block py-2 px-3 rounded-lg hover:bg-slate-100 text-black font-semibold">Matches</a>
+    <div id="mobileNavDrawer" class="hidden lg:hidden border-t border-slate-200 bg-white px-4 py-3 space-y-1.5 text-sm shadow-md">
+      <a href="{{ url_for('events.index') }}" class="flex items-center min-h-[44px] px-3 rounded-lg hover:bg-slate-100 text-black font-semibold">Matches</a>
       {% if current_user.is_authenticated %}
-        <a href="{{ url_for('bookings.my_tickets') }}" class="block py-2 px-3 rounded-lg hover:bg-slate-100 text-black font-semibold">My Tickets</a>
+        <a href="{{ url_for('bookings.my_tickets') }}" class="flex items-center min-h-[44px] px-3 rounded-lg hover:bg-slate-100 text-black font-semibold">My Tickets</a>
         {% if current_user.has_role('organizer', 'admin') %}
-          <a href="{{ url_for('events.organizer_portal') }}" class="block py-2 px-3 rounded-lg hover:bg-slate-100 text-black font-semibold">Organizer Portal</a>
+          <a href="{{ url_for('events.organizer_portal') }}" class="flex items-center min-h-[44px] px-3 rounded-lg hover:bg-slate-100 text-black font-semibold">Organizer Portal</a>
         {% endif %}
         {% if current_user.has_role('admin') %}
-          <a href="{{ url_for('admin.dashboard') }}" class="block py-2 px-3 rounded-lg hover:bg-slate-100 text-[#B45309] font-semibold">Admin Overview</a>
-          <a href="{{ url_for('admin.shows_control') }}" class="block py-2 px-3 rounded-lg hover:bg-slate-100 text-[#B45309] font-semibold">Manage Shows</a>
-          <a href="{{ url_for('admin.bookings_control') }}" class="block py-2 px-3 rounded-lg hover:bg-slate-100 text-[#B45309] font-semibold">Manage Bookings</a>
+          <a href="{{ url_for('admin.dashboard') }}" class="flex items-center min-h-[44px] px-3 rounded-lg hover:bg-slate-100 text-[#B45309] font-semibold">Admin Overview</a>
+          <a href="{{ url_for('admin.shows_control') }}" class="flex items-center min-h-[44px] px-3 rounded-lg hover:bg-slate-100 text-[#B45309] font-semibold">Manage Shows</a>
+          <a href="{{ url_for('admin.bookings_control') }}" class="flex items-center min-h-[44px] px-3 rounded-lg hover:bg-slate-100 text-[#B45309] font-semibold">Manage Bookings</a>
         {% endif %}
-        <div class="pt-2 border-t border-slate-200 flex items-center justify-between">
-          <span class="text-xs text-slate-600">{{ current_user.name }} ({{ current_user.role }})</span>
+        <div class="pt-2 border-t border-slate-200 flex items-center justify-between gap-2">
+          <span class="text-xs text-slate-600 truncate">{{ current_user.name }} ({{ current_user.role }})</span>
           <form method="POST" action="{{ url_for('auth.logout') }}">
-            <button type="submit" class="px-3 py-1 rounded-lg border border-slate-300 text-xs font-bold text-black">Sign Out</button>
+            <button type="submit" class="min-h-[40px] px-3.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold text-black">Sign Out</button>
           </form>
         </div>
       {% else %}
-        <a href="{{ url_for('auth.register') }}" class="block py-2 px-3 rounded-lg bg-[#0F4C81] text-white font-bold text-center">Create Account</a>
+        <a href="{{ url_for('auth.login') }}" class="flex items-center min-h-[44px] px-3 rounded-lg border border-slate-200 text-black font-semibold justify-center">Sign In</a>
+        <a href="{{ url_for('auth.register') }}" class="flex items-center min-h-[44px] px-3 rounded-lg bg-[#0F4C81] text-white font-bold justify-center">Create Account</a>
       {% endif %}
     </div>
   </header>
@@ -259,12 +276,64 @@
     </div>
   </main>
 
-  <footer class="no-print border-t border-slate-200 bg-white py-5 text-xs text-slate-600">
+  <footer class="no-print border-t border-slate-200 bg-white pt-5 {% if request.endpoint != 'events.detail' %}pb-24 md:pb-5{% else %}pb-24 lg:pb-5{% endif %} text-xs text-slate-600">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 flex flex-wrap items-center justify-between gap-3">
       <span><strong class="text-black">SportSphere Official</strong> · Cloud Sports Ticketing Platform (Flask · Amazon DynamoDB · Amazon SNS · Render)</span>
       <a href="{{ url_for('health') }}" class="text-[#0F4C81] hover:underline font-mono font-semibold">/health</a>
     </div>
   </footer>
+
+  <!-- Mobile Bottom Navigation Bar (Thumb-Friendly) -->
+  {% if request.endpoint != 'events.detail' %}
+  <nav id="mobileBottomNav" aria-label="Mobile Navigation"
+       class="no-print md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_12px_rgba(15,23,42,0.06)]">
+    <div class="grid {% if current_user.is_authenticated and current_user.has_role('admin') %}grid-cols-4{% elif current_user.is_authenticated and current_user.has_role('organizer') %}grid-cols-3{% else %}grid-cols-3{% endif %} text-[11px] font-bold">
+      <a href="{{ url_for('events.index') }}"
+         class="flex flex-col items-center justify-center min-h-[56px] gap-0.5 {% if request.endpoint == 'events.index' %}text-[#0F4C81] bg-blue-50/60{% else %}text-slate-700{% endif %}">
+        <span class="text-base leading-none">🏟️</span>
+        <span>Matches</span>
+      </a>
+      {% if current_user.is_authenticated %}
+        <a href="{{ url_for('bookings.my_tickets') }}"
+           class="flex flex-col items-center justify-center min-h-[56px] gap-0.5 {% if request.blueprint == 'bookings' %}text-[#0F4C81] bg-blue-50/60{% else %}text-slate-700{% endif %}">
+          <span class="text-base leading-none">🎟️</span>
+          <span>My Tickets</span>
+        </a>
+        {% if current_user.has_role('organizer', 'admin') %}
+          <a href="{{ url_for('events.organizer_portal') }}"
+             class="flex flex-col items-center justify-center min-h-[56px] gap-0.5 {% if 'organizer' in (request.endpoint or '') %}text-[#0F4C81] bg-blue-50/60{% else %}text-slate-700{% endif %}">
+            <span class="text-base leading-none">📋</span>
+            <span>Organizer</span>
+          </a>
+        {% else %}
+          <a href="{{ url_for('events.index') }}#matchesGrid"
+             class="flex flex-col items-center justify-center min-h-[56px] gap-0.5 text-emerald-700">
+            <span class="text-base leading-none">⚡</span>
+            <span>Live Seats</span>
+          </a>
+        {% endif %}
+        {% if current_user.has_role('admin') %}
+          <a href="{{ url_for('admin.dashboard') }}"
+             class="flex flex-col items-center justify-center min-h-[56px] gap-0.5 {% if request.blueprint == 'admin' %}text-[#B45309] bg-amber-50/60{% else %}text-[#B45309]{% endif %}">
+            <span class="text-base leading-none">🛡️</span>
+            <span>Admin</span>
+          </a>
+        {% endif %}
+      {% else %}
+        <a href="{{ url_for('auth.login') }}"
+           class="flex flex-col items-center justify-center min-h-[56px] gap-0.5 {% if request.endpoint == 'auth.login' %}text-[#0F4C81] bg-blue-50/60{% else %}text-slate-700{% endif %}">
+          <span class="text-base leading-none">👤</span>
+          <span>Sign In</span>
+        </a>
+        <a href="{{ url_for('auth.register') }}"
+           class="flex flex-col items-center justify-center min-h-[56px] gap-0.5 {% if request.endpoint == 'auth.register' %}text-[#059669] bg-emerald-50/60{% else %}text-[#059669]{% endif %}">
+          <span class="text-base leading-none">✨</span>
+          <span>Register</span>
+        </a>
+      {% endif %}
+    </div>
+  </nav>
+  {% endif %}
 
   <script>
     const mBtn = document.getElementById('mobileMenuBtn');
