@@ -1,4 +1,4 @@
-"""Configuration classes for SportSphere (Render Production & Local Moto Mock)."""
+"""Configuration classes for SportSphere (AWS Production & Local Moto Mock)."""
 
 import os
 from datetime import timedelta
@@ -17,9 +17,9 @@ class BaseConfig:
 
     APP_NAME = "SportSphere"
     APP_VERSION = "2.0.0"
-    SECRET_KEY = os.environ.get("SECRET_KEY", "sportsphere-dev-secret-key-change-in-render")
+    SECRET_KEY = os.environ.get("SECRET_KEY", "sportsphere-dev-secret-key-change-in-production")
 
-    # Stateless signed-cookie session hardening for Render
+    # Stateless signed-cookie session hardening for AWS ALB / reverse proxy
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
     SESSION_COOKIE_SECURE = _as_bool(os.environ.get("SESSION_COOKIE_SECURE"), False)
@@ -51,7 +51,7 @@ class DevelopmentConfig(BaseConfig):
 
 
 class ProductionConfig(BaseConfig):
-    """Production configuration for Render behind Gunicorn + reverse proxy."""
+    """Production configuration for AWS behind Gunicorn + reverse proxy."""
 
     DEBUG = False
     USE_LOCAL_MOCK = _as_bool(os.environ.get("USE_LOCAL_MOCK"), False)

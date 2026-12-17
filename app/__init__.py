@@ -32,7 +32,7 @@ def create_app(config_name: str | None = None, config_overrides: dict | None = N
     if config_overrides:
         app.config.update(config_overrides)
 
-    # Support Render's reverse proxy X-Forwarded-* headers
+    # Support reverse proxy X-Forwarded-* headers (AWS ALB / Nginx)
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
     # Initialize Boto3 / Moto dual-mode AWS client

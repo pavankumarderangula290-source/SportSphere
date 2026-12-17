@@ -1,14 +1,15 @@
 # SportSphere — Cloud-Based Sports Event Management & Ticketing Platform
 
-SportSphere is a stateless, production-ready Flask web application powered by **Amazon DynamoDB**, **Amazon SNS**, **Flask-Login**, **QR Code digital passes**, and **Render** zero-downtime deployment.
+SportSphere is a stateless, production-ready Flask web application powered by **Amazon DynamoDB**, **Amazon SNS**, **Flask-Login**, **QR Code digital passes**, and **AWS** cloud hosting.
 
 ## Architecture Highlights
-- **Dark-Mode Stadium UI**: BookMyShow/Ticketmaster-inspired design (`#0B0F19` stadium canvas, `#111827` cards, `#10B981` emerald & `#F59E0B` amber accents) built with responsive Tailwind CSS.
+- **Official Crisp Light Stadium UI**: High-contrast white canvas (`#FFFFFF` / `#F8FAFC`) with pure black typography (`Plus Jakarta Sans` & `Inter`), opening **SportSphere** shield logo animation, real stadium & match photographs, moving featured shows carousel (with mobile touch swipe), official YouTube highlights + local HD MP4 reel fallback, INR (`₹`) pricing, and responsive mobile bottom navigation + tablet layouts.
+- **Interactive 2D Stadium Seat Map**: Clickable stadium floorplan sectors (`General Stand`, `Premium`, `VIP Hospitality Box`) with zoomable curved seat rows (`A–D`, 10 seats per row) and real-time occupied seat locking.
 - **3 Role-Based Portals**:
-  - **Attendee**: Filter matches by sport (`Cricket`, `Football`, `Kabaddi`, `Tennis`, `Motorsport`), city, or date; book up to 6 tickets per checkout across `General Stand`, `Premium`, and `VIP Hospitality Box`; view/download/print **in-memory Base64 PNG QR passes**; cancel bookings with instant seat restoration.
+  - **Attendee**: Filter matches by sport (`Cricket`, `Football`, `Kabaddi`, `Tennis`, `Motorsport`), city, or date; book up to 6 tickets per checkout via Card / UPI / NetBanking; view/download/print **in-memory Base64 PNG QR passes**; cancel bookings with instant seat restoration.
   - **Organizer**: Submit new matches, edit fixture details and tier pricing, track real-time ticket revenue, and export attendee manifests as **CSV**.
-  - **Admin**: Approve or reject submitted organizer events, manage user roles, view platform revenue/latency telemetry, and monitor live **AWS DynamoDB & SNS health**.
-- **Stateless Render Design**: Signed-cookie sessions (`ProxyFix` enabled), zero local filesystem writes (`io.BytesIO` QR codes), atomic DynamoDB `ConditionExpression` seat locking, and real-time `sns.publish()` notifications.
+  - **Admin**: Dedicated **Admin Overview**, **Manage Shows**, and **Manage Bookings** portals; check-in or refund bookings, manage user roles, view latency/DB telemetry, and monitor live **AWS DynamoDB & SNS health**.
+- **Stateless AWS Cloud Design**: Signed-cookie sessions (`ProxyFix` enabled for AWS ALB/Nginx), zero local filesystem writes (`io.BytesIO` QR codes), atomic DynamoDB `ConditionExpression` seat locking, and real-time `sns.publish()` notifications.
 
 ---
 
@@ -18,7 +19,7 @@ With `USE_LOCAL_MOCK=True`, SportSphere executes identical Boto3 calls against `
 
 ```bash
 # 1. Install dependencies
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 
 # 2. Run unit & integration tests
 python -m unittest discover -s tests -v
@@ -41,32 +42,29 @@ Open `http://127.0.0.1:5050` in your browser.
 
 ---
 
-## 2. AWS IAM User & Resource Provisioning
+## 2. Live AWS Account Provisioning (DynamoDB + SNS)
 
-1. **Create Least-Privilege IAM User (`sportsphere-render-user`)**:
-   - In the AWS IAM Console, create user `sportsphere-render-user` with programmatic access.
+1. **Create Least-Privilege IAM User (`sportsphere-aws-user`)**:
+   - In the AWS IAM Console, create user `sportsphere-aws-user` with programmatic access (Access Key).
    - Attach the custom inline/managed policy from [`deploy/iam_policy.json`](deploy/iam_policy.json), scoping access strictly to `SportSphere_Users`, `SportSphere_Events`, `SportSphere_Bookings` (plus GSIs) and `SportSphere-Alerts`.
    - Save the generated `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
 
 2. **Provision DynamoDB Tables, SNS Topic & Seed Data**:
+   Copy `.env.example` to `.env`, set `USE_LOCAL_MOCK=False`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`, and `AWS_SECRET_ACCESS_KEY`, then run:
    ```bash
-   export AWS_ACCESS_KEY_ID="<your-key>"
-   export AWS_SECRET_ACCESS_KEY="<your-secret>"
-   export AWS_REGION="us-east-1"
-
-   python scripts/setup_aws.py --region us-east-1 --sns-email ops@yourdomain.com
+   python scripts/setup_aws.py --region ap-south-1 --sns-email ops@yourdomain.com
    ```
-   Copy the printed `SNS Topic ARN` (e.g. `arn:aws:sns:us-east-1:123456789012:SportSphere-Alerts`).
+   Copy the printed `SNS Topic ARN` (e.g. `arn:aws:sns:ap-south-1:123456789012:SportSphere-Alerts`) into `.env` as `SNS_TOPIC_ARN=...`.
+
+3. **Run Connected to Your Live AWS Account**:
+   ```bash
+   python run.py
+   ```
+   Verify `/health` shows `"mode": "aws_live"` and `"healthy": true`.
 
 ---
 
-## 3. Deploy to Render via Blueprint (`render.yaml`)
+## 3. Production Hosting on AWS (EC2 / App Runner / Elastic Beanstalk)
 
-1. Push this repository to GitHub.
-2. In the [Render Dashboard](https://dashboard.render.com), click **New +** → **Blueprint** and connect your GitHub repository.
-3. Render reads [`render.yaml`](render.yaml) (`gunicorn "app:create_app()" --workers 4 --bind 0.0.0.0:$PORT`, health check `/health`).
-4. Enter your secret environment variables when prompted:
-   - `AWS_ACCESS_KEY_ID`
-   - `AWS_SECRET_ACCESS_KEY`
-   - `SNS_TOPIC_ARN`
-5. Click **Apply** — Render builds and deploys your live HTTPS platform with zero-downtime health checks at `/health`.
+- **AWS App Runner / Elastic Beanstalk**: Uses [`Procfile`](Procfile) (`gunicorn "app:create_app()" --workers 4 --bind 0.0.0.0:$PORT`) with `/health` check and environment variables (`FLASK_ENV=production`, `USE_LOCAL_MOCK=False`, `SECRET_KEY`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `SNS_TOPIC_ARN`).
+- **AWS EC2 (Ubuntu + Gunicorn + Nginx)**: Attach an IAM Instance Role with [`deploy/iam_policy.json`](deploy/iam_policy.json), set `.env` (`USE_LOCAL_MOCK=False`), run Gunicorn behind Nginx with TLS (`ProxyFix` handles `X-Forwarded-*` headers), and point target group health checks to `/health`.

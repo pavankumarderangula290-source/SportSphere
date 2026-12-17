@@ -2,9 +2,18 @@
   "Version": "2012-10-17",
   "Statement": [
     {
+      "Sid": "SportSphereDynamoDBList",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:ListTables"
+      ],
+      "Resource": "*"
+    },
+    {
       "Sid": "SportSphereDynamoDBAccess",
       "Effect": "Allow",
       "Action": [
+        "dynamodb:CreateTable",
         "dynamodb:DescribeTable",
         "dynamodb:GetItem",
         "dynamodb:PutItem",
@@ -26,6 +35,8 @@
       "Sid": "SportSphereSNSAccess",
       "Effect": "Allow",
       "Action": [
+        "sns:CreateTopic",
+        "sns:Subscribe",
         "sns:Publish",
         "sns:GetTopicAttributes"
       ],
