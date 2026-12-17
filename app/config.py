@@ -3,6 +3,10 @@
 import os
 from datetime import timedelta
 
+from dotenv import load_dotenv
+
+load_dotenv()
+
 
 def _as_bool(val: str | bool | None, default: bool = False) -> bool:
     if isinstance(val, bool):
