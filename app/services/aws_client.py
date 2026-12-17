@@ -198,8 +198,7 @@ class SportSphereAWSClient:
                     self.bookings_table_name,
                     self.sns_topic_name,
                 )
-                if not self.sns_topic_arn:
-                    self.sns_topic_arn = arn
+                self.sns_topic_arn = arn
 
         self.users_table = self.dynamodb.Table(self.users_table_name)
         self.events_table = self.dynamodb.Table(self.events_table_name)
@@ -446,18 +445,28 @@ class SportSphereAWSClient:
         status = "skipped"
         arn = self.sns_topic_arn
         if arn:
-            with self._guard():
-                resp = self.sns.publish(
-                    TopicArn=arn,
-                    Subject=subject[:100],
-                    Message=message,
-                    MessageAttributes={
-                        k: {"DataType": "String", "StringValue": str(v)}
-                        for k, v in (attributes or {}).items()
-                    },
-                )
-                msg_id = resp.get("MessageId", "unknown")
-                status = "published"
+            msg_attrs = {
+                k: {"DataType": "String", "StringValue": str(v)}
+                for k, v in (attributes or {}).items()
+            }
+            for attempt in range(2):
+                try:
+                    with self._guard():
+                        resp = self.sns.publish(
+                            TopicArn=arn,
+                            Subject=subject[:100],
+                            Message=message,
+                            MessageAttributes=msg_attrs,
+                        )
+                        msg_id = resp.get("MessageId", "unknown")
+                        status = "published"
+                        break
+                except Exception as exc:
+                    if attempt == 0:
+                        time.sleep(0.25)
+                        continue
+                    msg_id = f"sns-error:{type(exc).__name__}"
+                    status = "failed"
 
         entry = {
             "message_id": msg_id,

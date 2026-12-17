@@ -68,6 +68,8 @@ class TestingConfig(BaseConfig):
     TESTING = True
     USE_LOCAL_MOCK = True
     SEED_DEMO_DATA = True
+    AWS_REGION = "us-east-1"
+    SNS_TOPIC_ARN = ""
 
 
 CONFIG_MAP = {

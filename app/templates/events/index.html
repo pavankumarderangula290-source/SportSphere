@@ -91,11 +91,11 @@
 
       <!-- Prev / Next Controls -->
       <button type="button" id="carouselPrev" aria-label="Previous show"
-              class="absolute left-2.5 sm:left-3 top-1/3 sm:top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-white/90 hover:bg-white text-black border border-slate-300 flex items-center justify-center font-black shadow transition">
+              class="absolute left-2.5 sm:left-3 top-2.5 sm:top-1/2 sm:-translate-y-1/2 z-20 w-9 h-9 rounded-full bg-white/90 hover:bg-white text-black border border-slate-300 flex items-center justify-center font-black shadow transition">
         ‹
       </button>
       <button type="button" id="carouselNext" aria-label="Next show"
-              class="absolute right-2.5 sm:right-3 top-1/3 sm:top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-white/90 hover:bg-white text-black border border-slate-300 flex items-center justify-center font-black shadow transition">
+              class="absolute right-2.5 sm:right-3 top-2.5 sm:top-1/2 sm:-translate-y-1/2 z-20 w-9 h-9 rounded-full bg-white/90 hover:bg-white text-black border border-slate-300 flex items-center justify-center font-black shadow transition">
         ›
       </button>
 
@@ -326,11 +326,13 @@
 {% block scripts %}
 <script>
 const YT_HIGHLIGHTS = {{ youtube_highlights|tojson }};
+let activeYtSport = {{ default_hl_sport|tojson }};
 let usingLocalReel = false;
 
 function switchYouTubeHighlight(sport) {
   const item = YT_HIGHLIGHTS[sport];
   if (!item) return;
+  activeYtSport = sport;
   if (usingLocalReel) toggleVideoSource();
 
   const frame = document.getElementById("ytHighlightsFrame");
@@ -356,16 +358,20 @@ function toggleVideoSource() {
   const yt = document.getElementById("ytHighlightsFrame");
   const localVid = document.getElementById("localReelVideo");
   const btn = document.getElementById("togglePlayerSourceBtn");
+  const titleEl = document.getElementById("ytHighlightTitle");
   if (usingLocalReel) {
     yt.classList.add("hidden");
     localVid.classList.remove("hidden");
     localVid.play().catch(() => {});
     btn.textContent = "Switch to YouTube";
+    if (titleEl) titleEl.textContent = "SportSphere Official HD Multi-Sport Highlights Reel";
   } else {
     localVid.pause();
     localVid.classList.add("hidden");
     yt.classList.remove("hidden");
     btn.textContent = "Switch to HD Reel";
+    const item = YT_HIGHLIGHTS[activeYtSport];
+    if (titleEl && item) titleEl.textContent = item.title;
   }
 }
 </script>
