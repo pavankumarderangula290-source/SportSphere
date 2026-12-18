@@ -59,7 +59,7 @@ class ProductionConfig(BaseConfig):
 
     DEBUG = False
     USE_LOCAL_MOCK = _as_bool(os.environ.get("USE_LOCAL_MOCK"), False)
-    SESSION_COOKIE_SECURE = _as_bool(os.environ.get("SESSION_COOKIE_SECURE"), True)
+    SESSION_COOKIE_SECURE = _as_bool(os.environ.get("SESSION_COOKIE_SECURE"), False)
 
 
 class TestingConfig(BaseConfig):
