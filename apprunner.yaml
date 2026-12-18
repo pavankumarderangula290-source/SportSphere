@@ -1,0 +1,32 @@
+version: 1.0
+runtime: python311
+build:
+  commands:
+    build:
+      - python -m pip install --upgrade pip
+      - pip install -r requirements.txt
+run:
+  runtime-version: 3.11
+  command: gunicorn "app:create_app()" --workers 2 --bind 0.0.0.0:8000
+  network:
+    port: 8000
+    env: PORT
+  env:
+    - name: FLASK_ENV
+      value: "production"
+    - name: USE_LOCAL_MOCK
+      value: "False"
+    - name: AWS_REGION
+      value: "ap-southeast-2"
+    - name: DYNAMODB_USERS_TABLE
+      value: "SportSphere_Users"
+    - name: DYNAMODB_EVENTS_TABLE
+      value: "SportSphere_Events"
+    - name: DYNAMODB_BOOKINGS_TABLE
+      value: "SportSphere_Bookings"
+    - name: SNS_TOPIC_NAME
+      value: "SportSphere-Alerts"
+    - name: SNS_TOPIC_ARN
+      value: "arn:aws:sns:ap-southeast-2:817637695145:SportSphere-Alerts"
+    - name: SEED_DEMO_DATA
+      value: "False"

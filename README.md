@@ -64,7 +64,8 @@ Open `http://127.0.0.1:5050` in your browser.
 
 ---
 
-## 3. Production Hosting on AWS (EC2 / App Runner / Elastic Beanstalk)
+## 3. Production Hosting on AWS (App Runner / Elastic Beanstalk / EC2)
 
-- **AWS App Runner / Elastic Beanstalk**: Uses [`Procfile`](Procfile) (`gunicorn "app:create_app()" --workers 4 --bind 0.0.0.0:$PORT`) with `/health` check and environment variables (`FLASK_ENV=production`, `USE_LOCAL_MOCK=False`, `SECRET_KEY`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `SNS_TOPIC_ARN`).
-- **AWS EC2 (Ubuntu + Gunicorn + Nginx)**: Attach an IAM Instance Role with [`deploy/iam_policy.json`](deploy/iam_policy.json), set `.env` (`USE_LOCAL_MOCK=False`), run Gunicorn behind Nginx with TLS (`ProxyFix` handles `X-Forwarded-*` headers), and point target group health checks to `/health`.
+- **AWS App Runner (GitHub Auto-Deploy HTTPS URL):** Connect this GitHub repository (`main` branch) in the AWS App Runner Console. App Runner reads [`apprunner.yaml`](apprunner.yaml) (`gunicorn "app:create_app()" --workers 2 --bind 0.0.0.0:8000`) and exposes an official public `https://*.awsapprunner.com` URL. Add `SECRET_KEY`, `AWS_ACCESS_KEY_ID`, and `AWS_SECRET_ACCESS_KEY` in App Runner environment variables.
+- **AWS Elastic Beanstalk (Free Tier):** Uses [`application.py`](application.py) + [`Procfile`](Procfile) (`gunicorn "app:create_app()" --workers 4 --bind 0.0.0.0:$PORT`) with `/health` check and environment variables (`FLASK_ENV=production`, `USE_LOCAL_MOCK=False`, `SECRET_KEY`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `SNS_TOPIC_ARN`).
+- **AWS EC2 (Ubuntu + Gunicorn + Nginx):** Attach an IAM Instance Role with [`deploy/iam_policy.json`](deploy/iam_policy.json), set `.env` (`USE_LOCAL_MOCK=False`), run Gunicorn behind Nginx with TLS (`ProxyFix` handles `X-Forwarded-*` headers), and point target group health checks to `/health`.
